@@ -14,7 +14,7 @@ const ROOT = path.join(__dirname, "..");
 const OUT = fs.mkdtempSync(path.join(os.tmpdir(), "null-web-test-"));
 const FORBIDDEN = /groq|gemini|cerebras|openrouter|qwen|llama|gpt-oss|kimi|moonshot|alibaba|openai|deepseek|mistral|ollama|google ai studio|gsk_|AIza|csk-|sk-or-|41932|bridge_token\.js|\.env\b|archive_roblox|shortcut-backup/i;
 const LOCAL_PATH = /\b[A-Z]:\\\\?[A-Za-z_]{2}/;   // E:\NULL or E:\\NULL. case-sensitive, so "code:\n" isn't a path
-const TEXT = ["index.html", "null_core.client.js", "null_state.js", "null_store.js", "null.webmanifest"];
+const TEXT = ["index.html", "null_core.client.js", "null_state.js", "null_store.js", "null.webmanifest", "terms.html", "privacy.html", "sample_project.json"];
 let files = [];
 const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.relative(OUT, path.join(d, e.name)).split(path.sep).join("/")]);
 

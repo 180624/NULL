@@ -29,8 +29,17 @@ const ALLOW = [
   ["icons/null-32.png", "icons/null-32.png", "copy"],
   ["icons/null-192.png", "icons/null-192.png", "copy"],
   ["icons/null-256.png", "icons/null-256.png", "copy"],
-  ["icons/null-512.png", "icons/null-512.png", "copy"]
+  ["icons/null-512.png", "icons/null-512.png", "copy"],
+  ["web/pages/terms.html", "terms.html", "static"],
+  ["web/pages/privacy.html", "privacy.html", "static"],
+  [null, "sample_project.json", "sample"]
 ];
+
+// the "load sample project" file (W5): made by the real engine, same bytes every build
+function buildSample() {
+  const { sampleProject, sampleThread } = require("./sample.js");
+  return JSON.stringify({ project: sampleProject(), thread: sampleThread("SAMPLE", "SAMPLE") });
+}
 
 // local names that would only tell a visitor which provider the local app uses
 const RENAMES = [
@@ -82,9 +91,11 @@ function build(outDir) {
   if (outDir === ROOT || !outDir.startsWith(path.join(ROOT, "web")) && !outDir.startsWith(require("os").tmpdir())) throw new Error("refusing to build into " + outDir);
   fs.rmSync(outDir, { recursive: true, force: true });
   for (const [src, dest, how] of ALLOW) {
-    const from = path.join(ROOT, src), to = path.join(outDir, dest);
+    const from = src && path.join(ROOT, src), to = path.join(outDir, dest);
     fs.mkdirSync(path.dirname(to), { recursive: true });
     if (how === "copy") fs.copyFileSync(from, to);
+    else if (how === "sample") fs.writeFileSync(to, buildSample());
+    else if (how === "static") fs.writeFileSync(to, stripLineComments(fs.readFileSync(from, "utf8")));
     else fs.writeFileSync(to, (how === "page" ? buildPage : buildScript)(fs.readFileSync(from, "utf8")));
   }
   return { outDir, files: ALLOW.map(a => a[1]) };

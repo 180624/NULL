@@ -817,7 +817,13 @@ main { container-type: inline-size; container-name: main; }
 .gate { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: #050505; padding: 16px; }
 .gate[hidden] { display: none; }
 .gate-box { width: min(360px, 100%); display: flex; flex-direction: column; gap: 14px; }
-.gate-logo { width: 190px; margin: 0 auto; display: block; }
+.gate .logo-crop.gate-logo { --w: 210px; margin: 0 auto 4px; }
+.gate-fine a { color: #777; text-decoration: underline; text-underline-offset: 2px; }
+.gate-fine a:hover { color: #ddd; }
+.sample-btn { margin-top: 22px; animation: fadeUp .7s .2s var(--ease) both; }
+.sample-btn[hidden] { display: none; }
+.sample-note { margin-top: 8px; font-size: 11.5px; color: #4d4d4d; animation: fadeUp .7s .25s var(--ease) both; }
+.sample-note[hidden] { display: none; }
 .gate-tag { text-align: center; font-family: var(--mono); font-size: 10.5px; letter-spacing: .14em; color: #555; margin-top: -6px; }
 .gate-tabs { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #1e1e1e; border-radius: 10px; padding: 3px; background: #080808; }
 .gate-tabs button { padding: 7px; border-radius: 7px; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; color: #777; }
@@ -867,6 +873,10 @@ main { container-type: inline-size; container-name: main; }
       <div class="empty" id="empty">
         <div class="logo-crop"><img src="logo.png" alt="NULL"></div>
         <p class="empty-tag" id="emptyTag">system ready // awaiting input</p>
+<!-- @web-only:start
+        <button class="btn sm sample-btn" id="loadSample" type="button" hidden>load sample project</button>
+        <p class="sample-note" id="sampleNote" hidden>a finished example to look around in. it's yours to change or delete.</p>
+@web-only:end -->
       </div>
     </div>
 
@@ -1092,7 +1102,7 @@ main { container-type: inline-size; container-name: main; }
 <!-- @web-only:start
 <div class="gate" id="gate" hidden role="dialog" aria-label="sign in to NULL">
   <div class="gate-box">
-    <img class="gate-logo" src="logo.png" alt="NULL">
+    <div class="logo-crop gate-logo"><img src="logo.png" alt="NULL"></div>
     <div class="gate-tag">THE AI THAT REMEMBERS EVERY DECISION BEHIND YOUR PROJECT</div>
     <div class="gate-tabs" role="tablist"><button type="button" data-gate="signin" class="on">sign in</button><button type="button" data-gate="signup">create account</button></div>
     <form id="gateForm" novalidate>
@@ -1102,7 +1112,7 @@ main { container-type: inline-size; container-name: main; }
       <button class="btn solid" type="submit" id="gateGo">sign in</button>
       <div class="gate-msg" id="gateMsg" role="status"></div>
     </form>
-    <div class="gate-fine">NULL is for people aged 13 and over. your projects and chats are kept in your account.</div>
+    <div class="gate-fine">NULL is for people aged 13 and over. your projects and chats are kept in your account. <a href="terms.html" target="_blank" rel="noopener">terms</a> · <a href="privacy.html" target="_blank" rel="noopener">privacy</a></div>
   </div>
 </div>
 @web-only:end -->
@@ -5016,7 +5026,36 @@ async function webBoot() {
   if (prof.ok) { memories = prof.memories || []; renderMemories(); }
   projectsBooted = false; await bootProjects();
   renderHistory(); renderThread(); updateStorageHint(); updateMeter(); refreshCompute();
+  updateSampleBtn();
 }
+// newcomers: a finished sample project in one click, offered whenever the account has no projects
+function updateSampleBtn() {
+  const show = signedIn() && projectList.length === 0 && !inProject();
+  $("loadSample").hidden = !show; $("sampleNote").hidden = !show;
+}
+const baseRenderProject = renderProject;
+renderProject = function () { baseRenderProject(); updateSampleBtn(); };
+async function loadSample() {
+  $("loadSample").disabled = true;
+  try {
+    const r = await fetch("sample_project.json", { cache: "no-store" });
+    const j = await r.json();
+    const id = "p_" + uid();
+    const proj = JSON.parse(JSON.stringify(j.project));
+    proj.state.id = id;
+    for (const v of proj.versions) if (v.state) v.state.id = id;
+    const saved = await store.save(proj);
+    if (!saved.ok) { toast("couldn't load the sample: " + (saved.error || "try again"), "x"); return; }
+    const t = Object.assign({}, j.thread, { id: uid(), projectId: id });
+    sessions.unshift(t); saveSessions();
+    await refreshProjectList();
+    await switchProject(id);
+    loadSession(t.id);
+    toast("sample project loaded. open the project panel from the header strip to look around", "save");
+  } catch (e) { toast("couldn't load the sample", "x"); }
+  finally { $("loadSample").disabled = false; updateSampleBtn(); }
+}
+$("loadSample").onclick = loadSample;
 if (signedIn()) webBoot(); else showGate();
 
 @web-only:end */

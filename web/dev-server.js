@@ -28,7 +28,7 @@ const { createCompute, memoryStore } = require("./server/compute.js");
 const PORT = Number(process.argv[2]) || Number(process.env.WEB_DEV_PORT) || 8790;
 const HOST = "127.0.0.1";
 const DIST = path.join(__dirname, "dist");
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".png": "image/png", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".png": "image/png", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".json": "application/json" };
 
 const env = Object.assign({}, process.env);
 const cloud = !!(env.SUPABASE_URL && env.SUPABASE_ANON_KEY && env.SUPABASE_SERVICE_ROLE_KEY);

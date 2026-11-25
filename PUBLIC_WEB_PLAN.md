@@ -1,6 +1,6 @@
 # NULL — Public Web Edition plan
 
-**Status:** W1–W4 built 2026-11-25 (web build and leak test, `/api/chat`, Compute Bar, accounts and data); W5 onward planned. A real Supabase project is still to be created: that's yours (see W4 as built).
+**Status:** W1–W5 built 2026-11-26 (web build and leak test, `/api/chat`, Compute Bar, accounts and data, onboarding); W6 onward planned. A real Supabase project is still to be created: that's yours (see W4 as built).
 
 **Ground rule:** the local `NULL.exe` setup stays exactly as it is. The web edition is a second build target (`web/`) made from the same engine files. It never reads `E:\NULL\data\` or `.env`, and never changes them.
 
@@ -180,6 +180,20 @@
 
 Then run the dev server against it. Not yet tried against a real Supabase project: the exact auth responses, the JWKS path, and PostgREST's upsert and `in.()` behaviour.
 
+## W5 as built
+
+- **`web/sample.js`:** the sample project, "Tutor marketplace (sample)", built through the real engine (`null_state.js`) with a fixed clock, so it's valid by construction and the same bytes every build.
+  - Version 6, stage 03 Definition, 16 items and 5 links: requirements, two decisions, a conflict (video vs budget), a blocking question, a risk, two components, a milestone with three tasks.
+  - Its history covers kickoff, stress test, scope cut and architecture, plus a 4-message kickoff thread.
+- **`web/build.js`** now also writes `sample_project.json` and copies `web/pages/terms.html` and `privacy.html` (draft comments stripped). All three are in the leak scan.
+- **The page** (web-only fences; local view still byte-identical to `77da961`):
+  - **The gate:** the NULL logo, sign in / create account, the **"i'm 13 or older"** tick for sign-up, and links to terms and privacy.
+  - **"load sample project":** shown on the empty screen only when signed in with no projects. One click copies the sample under a new id, saves it to the account with its thread, and opens it. The button then hides.
+- **Terms and privacy pages are drafts.** Plain language, monochrome, the AI provider named only as a category. Every `[bracket]` (your name, contact email, region, price, governing law, the provider's data terms) is yours to fill in, and they should be reviewed before launch.
+- **Visual parity:** the web page is the same `NULL.html`, so layout, grid, type, spacing and the Core/Deep pill are the same CSS. The web-only CSS only styles new elements (gate, sample button) and overrides nothing shared.
+- **`tests/sample.test.js`** (8): the sample is valid, at v6 / stage 03, deterministic; a copy carries only the new id; the shipped JSON matches the engine's; the pages ship without comments; the gate links both and keeps the 13+ tick; the local page has no live sample button.
+- **Checked in a browser** (dev server, in-memory accounts): the gate renders. A new account sees the button; one click opens the sample at v6 with its thread, and the button hides. After a reload, the project (new id) and thread are back from the account. The terms page renders.
+
 ## 1. What the codebase gives us
 
 | Piece | Today (local) | Web edition |
@@ -339,7 +353,7 @@ These two names are all the UI ever shows. The model behind each tier is chosen 
 | **W2** ✅ | `/api/chat` with server-side prompt assembly, streaming, a mock provider for tests | A test proves the client can't place text before the core; no provider or model names reach the client |
 | **W3** ✅ | Compute Bar: `compute_events`, `reserve_compute`, fallback tier, spend cap, the ring and card | Window math tested (rolling expiry, resets-in, 100% falls back, global cap pauses) |
 | **W4** ✅ | Supabase Auth, 13+ gate, tables + RLS, `null_store` `api` backend, profile with Custom Instructions | Two test users can't see each other's data; saves keep the 409 guard |
-| **W5** | `sample_project.json` + onboarding button; terms and privacy pages | A new account reaches a populated project in one click |
+| **W5** ✅ | `sample_project.json` + onboarding button; terms and privacy pages | A new account reaches a populated project in one click |
 | **W6** | Deploy to Cloudflare Pages + Supabase; secrets in the dashboard, never in git; abuse limits; error pages; the NULL Core / NULL Deep tiers with the 14-day Launch Beta (§5b) | A public URL works from a clean browser; the leak test runs on the deployed files; the beta window and the tier budgets are tested |
 | **W7** | NULL Pro billing: merchant-of-record checkout, webhook to `profiles.plan`, 18+ purchase confirmation, end-of-beta notices | A test purchase unlocks NULL Deep; a cancelled one returns to NULL Core without losing data |
 
