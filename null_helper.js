@@ -240,6 +240,31 @@ function saveProject(p) {
   return { version: p.state.version, file: "data/projects/" + p.state.id + "/project_state.json" };
 }
 
+/* ---------- delete a project: nothing is erased. the project folder and its thread files move to
+   data/deleted/<id>-<time>/, so a mistake can be undone by moving them back. */
+function deleteProject(b) {
+  const id = b && b.id;
+  const src = projectDir(id);   // checks the id
+  if (!fs.existsSync(src)) { const e = new Error("no such project on disk"); e.status = 404; throw e; }
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const dest = path.join(DATA_ROOT, "deleted", id + "-" + stamp);
+  fs.mkdirSync(dest, { recursive: true });
+  fs.renameSync(src, path.join(dest, "project"));
+  let threads = 0;
+  if (fs.existsSync(CHATS_DIR)) {
+    for (const name of fs.readdirSync(CHATS_DIR)) {
+      if (!name.endsWith(".json")) continue;
+      const c = readJson(path.join(CHATS_DIR, name), null);
+      if (!c || c.projectId !== id) continue;
+      fs.mkdirSync(path.join(dest, "chats"), { recursive: true });
+      fs.renameSync(path.join(CHATS_DIR, name), path.join(dest, "chats", name));
+      threads++;
+    }
+  }
+  log("deleted project " + id + " -> " + dest + " (" + threads + " threads)");
+  return { moved: "data/deleted/" + path.basename(dest), threads };
+}
+
 /* ---------- vault export (phase 5): the three generated files, in overwrite mode ----------
    the helper builds the files itself from the project on disk, so the page can't make it write anything else.
    they go only into <vault>/NULL/<project name>/, and a file there is only replaced if NULL generated it
@@ -657,6 +682,10 @@ async function route(req, res, url) {
     }
   }
 
+  if (req.method === "POST" && p === "/project/delete") {
+    try { return send(res, 200, Object.assign({ ok: true }, deleteProject(await readBody(req)))); }
+    catch (e) { return send(res, e.status || 400, { ok: false, error: e.message }); }
+  }
   if (req.method === "POST" && p === "/project/vault-export") {
     try { return send(res, 200, Object.assign({ ok: true }, exportToVault(await readBody(req)))); }
     catch (e) {

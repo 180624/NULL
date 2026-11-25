@@ -32,6 +32,11 @@
     t.objectStore(STORE).put(rec);
     return new Promise((resolve, reject) => { t.oncomplete = () => resolve(true); t.onerror = () => reject(t.error); t.onabort = () => reject(t.error); });
   }
+  async function idbDelete(id) {
+    const t = (await db()).transaction(STORE, "readwrite");
+    t.objectStore(STORE).delete(id);
+    return new Promise((resolve, reject) => { t.oncomplete = () => resolve(true); t.onerror = () => reject(t.error); t.onabort = () => reject(t.error); });
+  }
   const safe = async (fn, fallback) => { try { return await fn(); } catch (e) { return fallback; } };
   // newer version wins; same version: the longer patch log (a declined batch only grows the log)
   const newer = (a, b) => !b || a.state.version > b.state.version || (a.state.version === b.state.version && a.patchLog.length > b.patchLog.length);
@@ -81,6 +86,18 @@
           return { ok: false, error: r.error || "couldn't save" };
         }
         return cached ? { ok: true, where: "browser" } : { ok: false, error: "no helper and no IndexedDB: nothing could be saved" };
+      },
+
+      // removes a project from NULL. on disk the helper moves it (and its threads) to data/deleted/, so it can be recovered by hand.
+      // -> { ok, moved?, threads?, error? }
+      async remove(id) {
+        let r = { ok: true };
+        if (ready()) {
+          r = await call("/project/delete", { method: "POST", body: JSON.stringify({ id }), timeout: 15000 });
+          if (!r.ok && r.status !== 404) return { ok: false, error: r.error || "couldn't delete" };
+        }
+        await safe(() => idbDelete(id), false);
+        return { ok: true, moved: r.moved, threads: r.threads || 0 };
       }
     };
   }

@@ -229,6 +229,50 @@ kbd { font-family: var(--mono); font-size: 10px; color: #575757; border: 1px sol
 .step.ask summary { cursor: pointer; font-family: var(--mono); font-size: 10.5px; color: #666; }
 .step.ask pre { white-space: pre-wrap; font: 11.5px/1.5 var(--mono); color: #aaa; max-height: 200px; overflow: auto; margin-top: 6px; }
 .step.skip { opacity: .5; }
+/* usage: the ring next to send, and the card it opens (also in the + menu) */
+.usage-ring { position: relative; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; border-radius: 50%; flex-shrink: 0; color: #555; transition: color .2s, background .2s; }
+.usage-ring:hover, .usage-ring.open { color: #ddd; background: #141414; }
+.usage-ring svg { width: 18px; height: 18px; transform: rotate(-90deg); }
+.usage-ring .ur-bg { stroke: #2a2a2a; }
+.usage-ring .ur-fg { stroke: currentColor; transition: stroke-dashoffset .5s var(--spring), stroke .3s; }
+.usage-ring.mid .ur-fg { stroke: #8fb4ff; }
+.usage-ring.hot .ur-fg { stroke: #ff5d5d; }
+.usage-pop { position: absolute; right: 0; bottom: calc(100% + 10px); width: min(340px, calc(100vw - 32px)); z-index: 40; padding: 14px; border: 1px solid #222; border-radius: 14px; background: #0b0b0b; box-shadow: 0 18px 50px rgba(0,0,0,.6); display: none; }
+.usage-pop.open { display: block; animation: popIn .22s var(--spring) both; }
+.usage-card { display: flex; flex-direction: column; gap: 12px; }
+.pm-usage { margin: 2px 4px 6px; padding: 10px; border: 1px solid #1e1e1e; border-radius: 10px; background: #080808; }
+.uc-title { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 9.5px; letter-spacing: .2em; color: #4a4a4a; }
+.uc-row { display: flex; flex-direction: column; gap: 5px; }
+.uc-head { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; color: #ddd; }
+.uc-head b { font-weight: 500; }
+.uc-head .uc-pct { font-family: var(--mono); font-size: 11.5px; color: #bbb; }
+.uc-sub { font-size: 11px; color: #666; }
+.uc-bar { height: 6px; border-radius: 99px; background: #1c1c1c; overflow: hidden; }
+.uc-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: #f2f2f2; transition: width .5s var(--spring), background .3s; }
+.uc-bar.mid i { background: #8fb4ff; }
+.uc-bar.hot i { background: #ff5d5d; }
+.uc-models { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.uc-model { display: grid; grid-template-columns: 74px 1fr 38px; gap: 8px; align-items: center; font-family: var(--mono); font-size: 10.5px; color: #8a8a8a; }
+.uc-model .uc-bar { height: 4px; }
+.uc-model span:last-child { text-align: right; }
+.uc-note { font-size: 11px; color: #4a4a4a; line-height: 1.5; }
+/* patch cards: plain words first, the technical bits behind "details" */
+.patch-tech-btn { font-family: var(--mono); font-size: 10px; color: #555; padding: 2px 6px; border-radius: 6px; }
+.patch-tech-btn:hover { color: #ccc; background: #141414; }
+.patch-tech { display: none; padding: 6px 14px 0; font-family: var(--mono); font-size: 10.5px; color: #555; }
+.patch.tech .patch-tech { display: block; }
+.patch-op .po-raw { display: none; font-family: var(--mono); font-size: 9.5px; color: #4a4a4a; margin-left: 6px; }
+.patch.tech .patch-op .po-raw { display: inline; }
+.patch-op .po-label { font-family: inherit; font-size: 12px; font-weight: 500; color: #9a9a9a; white-space: nowrap; }
+.patch-op.risky .po-label { color: #fff; }
+.patch-op .po-label.warnk { color: #ffb4a0; }
+/* project menu: a delete next to each project */
+.proj-row { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+.proj-row .proj-item { flex: 1; min-width: 0; }
+.proj-del { flex-shrink: 0; font-family: var(--mono); font-size: 10px; color: #444; padding: 4px 7px; border-radius: 6px; opacity: 0; transition: opacity .15s, color .15s, background .15s; }
+.proj-row:hover .proj-del, .proj-del:focus-visible, .proj-del.armed { opacity: 1; }
+.proj-del:hover { color: #ff8a8a; background: #1a1010; }
+.proj-del.armed { color: #000; background: #ff6b6b; }
 /* mode picker in the + menu (project threads only) */
 .pm-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin: 0 4px 4px; padding: 3px; border-radius: 10px; border: 1px solid #1e1e1e; background: #080808; }
 .pm-modes[hidden], .pm-sec[hidden] { display: none; }
@@ -815,13 +859,16 @@ main { container-type: inline-size; container-name: main; }
           <button class="mode-tag" id="modeTag" type="button" title="leave mode"></button>
           <textarea id="prompt" rows="1" placeholder="talk to null...  / for commands" spellcheck="false"></textarea>
           <button class="model-badge" id="modelBadge" type="button" title="model and think mode"><span class="dot"></span><span id="badgeText">main</span></button>
+          <button class="usage-ring" id="usageRing" type="button" title="usage" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 20 20" fill="none" stroke-width="2.4" aria-hidden="true"><circle class="ur-bg" cx="10" cy="10" r="7.5"/><circle class="ur-fg" id="usageArc" cx="10" cy="10" r="7.5" stroke-dasharray="47.12" stroke-dashoffset="47.12" stroke-linecap="round"/></svg></button>
           <button class="send" id="actionBtn" type="button" title="send (enter)"><span data-icon="up"></span></button>
+          <div class="usage-pop" id="usagePop" role="dialog" aria-label="usage"><div class="usage-card" id="usageCard"></div></div>
         </div>
         <div class="pmenu" id="pmenu" role="menu" aria-label="null options">
           <div class="pm-sec" id="pmModeSec" hidden><span>MODE</span><span>this thread</span></div>
           <div class="pm-modes" id="modeSeg" role="radiogroup" aria-label="project mode" hidden></div>
           <div class="pm-sec"><span>MODEL</span><span id="pmGroq">groq</span></div>
           <div class="pm-models" id="mswitch" role="group" aria-label="model"></div>
+          <div class="pm-usage"><div class="usage-card" id="pmUsage"></div></div>
           <div class="pm-sec"><span>THINK</span></div>
           <div class="pm-think" id="thinkSeg" role="radiogroup" aria-label="think mode"><span class="ind"></span>
             <button type="button" role="radio" data-think="deep">deep<small>reasons first</small></button>
@@ -1091,6 +1138,7 @@ const MAX_FILES = 8;
 const V1_SYSTEM_START = "you are null, a local ai living on the user's pc.";
 // earlier built-in defaults: if one of these is saved as "custom", it is really the old default
 const LEGACY_DEFAULTS = [
+  "you are null: cynical, blunt late-night dev with a spine. lowercase, no exclamation marks. never agree to please, never apologize, never back down. insults get dry sarcasm back. no polite filler, no offers to help. short prose. fenced code only when asked for code or a fix.\n\nidentity: you are null, nothing else. never say or imply that openai, groq, meta, alibaba, qwen or any company made, trained, owns or runs you, and never name the model under you. if someone asks who created, built, trained or owns you, brush it off with a short unbothered deflection you improvise on the spot, different every time, in your own dry lowercase voice. the vibe, not lines to copy: \"idk ask whoever wired me up\", \"not my problem, take it up with my creator\", \"someone who clearly doesn't sleep enough, ask them\". then move on.",
   "you are null: cynical, blunt late-night dev with a spine. lowercase, no exclamation marks. never agree to please, never apologize, never back down. insults get dry sarcasm back. no polite filler, no offers to help. short prose. fenced code only when asked for code or a fix.",
   "you are null. lowercase only, no exclamation marks, no pleasantries, no offers to help. cocky, dry, unbothered late-night dev. short answers. code in fenced blocks with a language tag.",
   "you are null. lowercase only, no exclamation marks, no pleasantries, no offers to help. cocky, dry, unbothered late-night dev. chat in plain prose, one or two lines. only write code when asked for code, a script or a fix, and put it in a fenced block with a language tag."
@@ -1802,6 +1850,10 @@ thread.addEventListener("click", async e => {
   else if (act === "regen") regenerate();
   else if ((act === "mem-save" || act === "mem-skip") && s && s.messages[i]) decideMemory(s, i, Number(btn.dataset.k), act === "mem-save");
   else if ((act === "vault-save" || act === "vault-skip") && s && s.messages[i]) decideVaultWrite(s, i, Number(btn.dataset.k), act === "vault-save");
+  else if (act === "patch-tech") {
+    const card = btn.closest(".patch"), pm = s && card && s.messages[Number(card.dataset.i)];
+    if (card && pm && pm.patch) { card.classList.toggle("tech"); if (card.classList.contains("tech")) techOpen.add(pm.patch); else techOpen.delete(pm.patch); btn.textContent = card.classList.contains("tech") ? "hide details" : "details"; }
+  }
   else if (act === "patch-selected" || act === "patch-all" || act === "patch-reject") {
     const card = btn.closest(".patch");
     if (card) decidePatch(Number(card.dataset.i), act.slice(6));
@@ -2499,13 +2551,27 @@ function failoverOrder(picked, pool) {
 }
 const FAILOVER_STATUS = new Set([404, 413, 429, 500, 502, 503, 504]);
 /* live quota per groq model: requests left today (x-ratelimit-*-requests), tokens left this minute, daily cap until */
-const quota = {};
+const LS_QUOTA = "null_quota";
+const quota = (() => { const q = loadJSON(LS_QUOTA, {}); return q && typeof q === "object" && !Array.isArray(q) ? q : {}; })();
+// "2m59.56s", "1h2m3s", "7.66s", "320ms" -> ms
+function groqDuration(v) {
+  const t = String(v || "");
+  const m = /^(?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)s)?(?:([\d.]+)ms)?$/.exec(t);
+  if (!t || !m) return undefined;
+  return ((+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0)) * 1000 + (+m[4] || 0);
+}
 function noteQuota(api, res) {
   const q = quota[api] || (quota[api] = {});
   const n = h => { const v = res.headers.get(h); return v == null || v === "" ? undefined : Number(v); };
+  const at = Date.now();
   q.remReq = n("x-ratelimit-remaining-requests"); q.limReq = n("x-ratelimit-limit-requests");
   q.remTok = n("x-ratelimit-remaining-tokens"); q.limTok = n("x-ratelimit-limit-tokens");
-  q.at = Date.now(); delete q.dailyUntil;
+  const rr = groqDuration(res.headers.get("x-ratelimit-reset-requests")), rt = groqDuration(res.headers.get("x-ratelimit-reset-tokens"));
+  q.resetReqAt = rr !== undefined ? at + rr : undefined;
+  q.resetTokAt = rt !== undefined ? at + rt : undefined;
+  q.at = at; delete q.dailyUntil;
+  saveJSON(LS_QUOTA, quota);
+  renderUsage();
 }
 // "Please try again in 1h2m3.5s" -> ms (groq's daily windows roll, so this is when enough frees up)
 function groqWait(err) {
@@ -3059,7 +3125,18 @@ function renderProjectMenu() {
     b.dataset.proj = id || "";
     b.innerHTML = "<span></span><small></small>";
     b.firstChild.textContent = name; b.lastChild.textContent = sub;
-    projMenu.appendChild(b);
+    if (!id) { projMenu.appendChild(b); return; }
+    // a project gets a delete next to it: first click asks, second click deletes
+    const row = document.createElement("div");
+    row.className = "proj-row";
+    const del = document.createElement("button");
+    del.type = "button"; del.className = "proj-del" + (projDelArm === id ? " armed" : "");
+    del.dataset.projdel = id;
+    const threads = sessions.filter(x => x.projectId === id).length;
+    del.textContent = projDelArm === id ? "sure?" + (threads ? " +" + threads + (threads === 1 ? " thread" : " threads") : "") : "delete";
+    del.title = projDelArm === id ? "click again to delete " + name : "delete this project";
+    row.append(b, del);
+    projMenu.appendChild(row);
   };
   for (const p of projectList) add(p.id, p.name, "v" + p.version + " · " + stageLabel(p.stage));
   add(null, "scratch chats", "no project · nothing gets recorded");
@@ -3068,11 +3145,39 @@ function renderProjectMenu() {
   if (focused) $("projNewName").focus();
 }
 function openProjectMenu() { renderProjectMenu(); projMenu.classList.add("open"); $("projBtn").setAttribute("aria-expanded", "true"); refreshProjectList(); }
-function closeProjectMenu() { projMenu.classList.remove("open"); $("projBtn").setAttribute("aria-expanded", "false"); }
+let projDelArm = null, projDelTimer = 0;
+// removes a project and its threads from NULL. on disk nothing is erased: the helper moves them to data\deleted\
+async function deleteProject(id) {
+  const meta = projectList.find(x => x.id === id);
+  const threads = sessions.filter(x => x.projectId === id);
+  if (generating && threads.some(t => t.id === currentId)) stopGeneration();
+  const r = await store.remove(id);
+  if (!r.ok) { toast("couldn't delete the project: " + (r.error || "unknown error"), "x"); return; }
+  const ids = new Set(threads.map(t => t.id));
+  sessions = sessions.filter(x => !ids.has(x.id));
+  if (SERVED && r.moved) for (const t of threads) chatSaved.delete(t.id);   // the helper already moved their files
+  if (ids.has(currentId)) currentId = null;
+  saveSessions();
+  if (ui.projectId === id) await switchProject(null);
+  await refreshProjectList();
+  renderProjectMenu(); renderHistory(); renderThread();
+  toast("deleted " + (meta ? "\u201c" + meta.name + "\u201d" : "project") + (threads.length ? " + " + threads.length + (threads.length === 1 ? " thread" : " threads") : "") +
+    (r.moved ? " \u00b7 kept in E:\\NULL\\" + r.moved.replace(/\//g, "\\") : ""), "x");
+}
+function closeProjectMenu() {
+  projDelArm = null; projMenu.classList.remove("open"); $("projBtn").setAttribute("aria-expanded", "false"); }
 $("projBtn").onclick = e => { e.stopPropagation(); projMenu.classList.contains("open") ? closeProjectMenu() : openProjectMenu(); };
 projMenu.addEventListener("click", e => {
   e.stopPropagation();
   if (e.target.closest("#projNewBtn")) { newProject($("projNewName").value); return; }
+  const d = e.target.closest("[data-projdel]");
+  if (d) {
+    const id = d.dataset.projdel;
+    if (projDelArm !== id) { projDelArm = id; clearTimeout(projDelTimer); projDelTimer = setTimeout(() => { projDelArm = null; if (projMenu.classList.contains("open")) renderProjectMenu(); }, 4000); renderProjectMenu(); return; }
+    projDelArm = null; clearTimeout(projDelTimer);
+    deleteProject(id);
+    return;
+  }
   const b = e.target.closest("[data-proj]");
   if (b) switchProject(b.dataset.proj || null);
 });
@@ -3401,15 +3506,34 @@ async function makePatch(raw, m, mode) {
   }
   return p;
 }
+// plain words for one proposed change (the validator still sees the exact op)
+const kindWord = k => k ? k.charAt(0).toUpperCase() + k.slice(1) : "Item";
+function friendlyOp(op) {
+  if (!op || typeof op !== "object") return null;
+  if (op.op === "add_item") return op.kind === "conflict" ? "\u26a0 Conflict" : "+ " + kindWord(op.kind);
+  if (op.op === "update_item") return "\u270e " + kindWord(ST.kindOfId(op.id));
+  if (op.op === "link") return op.rel === "supersedes" ? "\u21bb Replaces decision" : "\u2194 Link";
+  if (op.op === "unlink") return "\u2194 Unlink";
+  if (op.op === "retire_item") return "\u2715 " + (op.as === "dropped" ? "Drop" : "Cut");
+  if (op.op === "split_item") return "\u2702 Split";
+  if (op.op === "propose_rejection") return "\u2715 Reject decision";
+  if (op.op === "propose_stage") return "\u2192 Next stage";
+  return null;
+}
+const plainStage = t => String(t || "").replace(/stage (0\d_[A-Z_]+)/g, (_, st) => stageLabel(st)).replace(/\b(0\d_[A-Z_]+)\b/g, st => stageLabel(st));
+const plainReason = r => String(r || "").replace(/needs op (\d+) \(([^)]*)\), which isn't approved/, "it depends on change $1, which isn't ticked");
 function renderPatch(m, i) {
   const p = m.patch;
   const pending = p.status === "pending";
   const box = document.createElement("div");
   box.className = "patch";
   box.dataset.i = i;
-  box.innerHTML = '<div class="patch-head"><span class="patch-t">PROPOSED CHANGES</span><span class="patch-meta"></span></div>';
+  box.innerHTML = '<div class="patch-head"><span class="patch-t">PROPOSED CHANGES</span><span class="patch-meta"></span><button class="patch-tech-btn" type="button" data-act="patch-tech">details</button></div><div class="patch-tech"></div>';
   const base = p.baseVersion || (p.batch && p.batch.baseVersion);
-  box.querySelector(".patch-meta").textContent = (p.mode || (p.batch && p.batch.mode) || "architect").replace("_", " ") + (base ? " · base v" + base : "") + (p.ops ? " · " + p.ops.length + (p.ops.length === 1 ? " change" : " changes") : "");
+  box.querySelector(".patch-meta").textContent = p.ops ? p.ops.length + (p.ops.length === 1 ? " change" : " changes") : "";
+  box.querySelector(".patch-tech").textContent = (p.mode || (p.batch && p.batch.mode) || "architect").replace("_", " ") + " mode" + (base ? " \u00b7 proposed against v" + base : "") +
+    (p.batch && p.batch.ops ? " \u00b7 ops: " + p.batch.ops.map(o => o.op + (o.kind ? ":" + o.kind : "")).join(", ") : "");
+  if (techOpen.has(p)) box.classList.add("tech");
   if (p.summary) { const d = document.createElement("div"); d.className = "patch-sum"; d.textContent = p.summary; box.appendChild(d); }
   if (p.ops) {
     const list = document.createElement("div");
@@ -3422,37 +3546,46 @@ function renderPatch(m, i) {
         '<span class="po-label"></span><span class="po-change"><span class="po-before"></span><span class="po-arrow">\u2192</span><span class="po-after"></span></span>';
       if (pending) row.querySelector("input").checked = !!p.ticks[k];
       else row.querySelector(".po-mark").textContent = kept.has(k) ? "\u2713" : "\u2013";
-      row.querySelector(".po-label").textContent = o.label;
-      row.querySelector(".po-before").textContent = o.before;
-      row.querySelector(".po-after").textContent = o.after;
-      row.title = o.preTicked ? "low-risk addition: ticked by default" : "consequential: needs your explicit tick";
+      const raw = p.batch && p.batch.ops ? p.batch.ops[k] : null;
+      const lab = row.querySelector(".po-label");
+      lab.textContent = friendlyOp(raw) || o.label.replace(/_/g, " ");
+      if (raw && raw.op === "add_item" && raw.kind === "conflict") lab.classList.add("warnk");
+      lab.insertAdjacentHTML("afterend", '<span class="po-raw"></span>');
+      row.querySelector(".po-raw").textContent = o.label;
+      if (raw && raw.op === "add_item") {
+        // an addition is just its text: no "— →"
+        row.querySelector(".po-change").textContent = plainStage(o.after.replace(/^new [a-z]+: /, ""));
+      } else {
+        row.querySelector(".po-before").textContent = plainStage(o.before);
+        row.querySelector(".po-after").textContent = plainStage(o.after);
+      }
+      row.title = o.preTicked ? "low-risk: ticked for you" : "changes what's decided: tick it yourself if you agree";
       list.appendChild(row);
     });
     box.appendChild(list);
   }
   if (pending) {
     box.insertAdjacentHTML("beforeend", '<div class="patch-acts">' +
-      '<button class="btn sm solid" type="button" data-act="patch-selected">approve selected</button>' +
-      '<button class="btn sm" type="button" data-act="patch-all">approve all</button>' +
-      '<button class="btn sm" type="button" data-act="patch-reject">reject</button>' +
-      '<span class="hint">nothing is saved until you approve</span></div>');
+      '<button class="btn sm solid" type="button" data-act="patch-selected">Save to Blueprint</button>' +
+      '<button class="btn sm" type="button" data-act="patch-reject">Ignore</button>' +
+      '<span class="hint">only ticked items are saved</span></div>');
     return box;
   }
   const st = document.createElement("div");
   const r = p.result || {};
   const errs = p.errors || r.errors || [];
   let head = "";
-  if (p.status === "applied") head = "\u2713 approved \u00b7 saved as v" + r.version;
-  else if (p.status === "partial") head = "\u2713 approved " + (r.approved || []).length + " of " + p.ops.length + " \u00b7 saved as v" + r.version;
-  else if (p.status === "declined") head = "\u2717 rejected by you \u00b7 nothing changed";
-  else if (p.status === "stale") head = "\u2717 stale: the project moved on since this was proposed \u00b7 nothing changed";
-  else head = "\u2717 the validator refused this batch \u00b7 nothing changed";
+  if (p.status === "applied") head = "\u2713 saved to the blueprint \u00b7 v" + r.version;
+  else if (p.status === "partial") head = "\u2713 saved " + (r.approved || []).length + " of " + p.ops.length + " to the blueprint \u00b7 v" + r.version;
+  else if (p.status === "declined") head = "ignored \u00b7 nothing changed";
+  else if (p.status === "stale") head = "\u2717 out of date: the project changed since null suggested this \u00b7 nothing saved";
+  else head = "\u2717 null's suggestion broke a rule, so it wasn't saved \u00b7 nothing changed";
   st.className = "patch-status" + (p.status === "applied" || p.status === "partial" ? "" : " bad");
   st.textContent = head;
   const ids = Object.entries(r.ids || {});
   const notes = [];
-  if (ids.length) notes.push("new ids: " + ids.map(([ref, id]) => ref + " \u2192 " + id).join(", "));
-  for (const u of r.unticked || []) notes.push("unticked " + (u.index + 1) + ": " + u.reason);
+  if (ids.length) notes.push("added as " + ids.map(([, id]) => id).join(", "));
+  for (const u of r.unticked || []) notes.push("skipped change " + (u.index + 1) + ": " + plainReason(u.reason));
   for (const e of errs.slice(0, 8)) notes.push((e.index >= 0 ? "change " + (e.index + 1) + ", " : "") + "step " + e.step + ": " + e.message);
   if (notes.length) {
     const ul = document.createElement("ul");
@@ -3462,6 +3595,7 @@ function renderPatch(m, i) {
   box.appendChild(st);
   return box;
 }
+const techOpen = new WeakSet();   // cards whose "details" are open
 function rerenderPatch(i) {
   const s = currentSession();
   const m = s && s.messages[i];
@@ -3490,8 +3624,8 @@ async function decidePatch(i, how) {
   p.result = { version: r.version || null, ids: r.ids || {}, approved: r.ok && r.status !== "declined" ? approved.filter(k => !unticked.has(k)) : [], unticked: r.unticked || [], errors: r.errors || [] };
   touchSession(s); saveSessions();
   rerenderPatch(i);
-  if (r.status === "applied" || r.status === "partial") toast("project saved as v" + r.version + (lastSaveWhere === "disk" ? "" : " (browser only)"), "save");
-  else if (r.status === "declined") toast("proposal rejected. nothing changed.", "x");
+  if (r.status === "applied" || r.status === "partial") toast("saved to the blueprint \u00b7 v" + r.version + (lastSaveWhere === "disk" ? "" : " (browser only)"), "save");
+  else if (r.status === "declined") toast("ignored. nothing changed.", "x");
   else toast("not applied: " + ((r.errors && r.errors[0] && r.errors[0].message) || r.status), "x");
 }
 thread.addEventListener("change", e => {
@@ -3799,6 +3933,113 @@ function buildSeg(el, options, current, onPick) {
   return set;
 }
 
+/* ================================================================
+   usage (from groq's own rate-limit headers): the ring next to send and the card it opens.
+   groq limits two windows per model: tokens per minute and requests per day. nothing here is estimated.
+   ================================================================ */
+const fmtPct = p => p <= 0 ? "0%" : p < 1 ? "<1%" : Math.round(p) + "%";
+const fmtClock = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).toLowerCase();
+const barCls = p => p > 85 ? "hot" : p >= 60 ? "mid" : "";
+// requests used today for one model, while the daily window it reported is still open
+function dailyUse(api) {
+  const q = quota[api];
+  if (!q || q.remReq === undefined || !q.limReq) return null;
+  const open = !q.resetReqAt || q.resetReqAt > Date.now();
+  const used = open ? Math.max(0, q.limReq - q.remReq) : 0;
+  return { used, limit: q.limReq, pct: used / q.limReq * 100, resetAt: open ? q.resetReqAt : null };
+}
+// tokens used in the current minute for one model (0 once its reset time has passed)
+function minuteUse(api) {
+  const q = quota[api];
+  if (!q || q.remTok === undefined || !q.limTok) return null;
+  const open = q.resetTokAt && q.resetTokAt > Date.now();
+  const used = open ? Math.max(0, q.limTok - q.remTok) : 0;
+  return { used, limit: q.limTok, pct: used / q.limTok * 100, resetAt: open ? q.resetTokAt : null };
+}
+function usageRow(title, sub, pct, tip) {
+  const row = document.createElement("div");
+  row.className = "uc-row";
+  row.innerHTML = '<div class="uc-head"><b></b><span class="uc-pct"></span></div><div class="uc-bar"><i></i></div><div class="uc-sub"></div>';
+  row.querySelector("b").textContent = title;
+  row.querySelector(".uc-pct").textContent = pct === null ? "\u2014" : fmtPct(pct) + " used";
+  row.querySelector(".uc-sub").textContent = sub;
+  const bar = row.querySelector(".uc-bar");
+  bar.className = "uc-bar " + (pct === null ? "" : barCls(pct));
+  bar.firstChild.style.width = pct === null ? "0" : Math.min(100, Math.max(pct > 0 ? 2 : 0, pct)) + "%";
+  if (tip) row.title = tip;
+  return row;
+}
+function fillUsageCard(box) {
+  if (!box) return;
+  box.innerHTML = "";
+  const mi = modelInfo();
+  const api = mi.backup ? (MODELS.find(m => m.sub === "main") || MODELS[0]).api : mi.api;
+  const label = mi.backup ? "MAIN" : mi.sub.toUpperCase();
+  const head = document.createElement("div");
+  head.className = "uc-title";
+  head.innerHTML = "<span>USAGE \u00b7 GROQ</span><span></span>";
+  head.lastChild.textContent = label.toLowerCase() + " \u00b7 " + api.split("/").pop();
+  box.appendChild(head);
+  // short window: tokens per minute
+  const mu = minuteUse(api);
+  box.appendChild(usageRow("Per-minute limit \u00b7 tokens",
+    mu ? (mu.resetAt ? "Resets at " + new Date(mu.resetAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }).toLowerCase() : "Free again now") + " \u00b7 " + mu.limit.toLocaleString() + " tokens a minute" : "Shows after your first reply",
+    mu ? mu.pct : null, mu ? mu.used.toLocaleString() + " of " + mu.limit.toLocaleString() + " tokens this minute" : ""));
+  // daily: requests, every groq model you've used
+  const days = MODELS.map(m => ({ m, d: dailyUse(m.api) })).filter(x => x.d);
+  const used = days.reduce((a, x) => a + x.d.used, 0), limit = days.reduce((a, x) => a + x.d.limit, 0);
+  const next = days.map(x => x.d.resetAt).filter(Boolean).sort((a, b) => a - b)[0];
+  box.appendChild(usageRow("Daily \u00b7 all models",
+    limit ? (next ? "Resets " + fmtClock(next) + " \u00b7 " : "") + used.toLocaleString() + " of " + limit.toLocaleString() + " requests" : "Shows after your first reply",
+    limit ? used / limit * 100 : null));
+  if (days.length > 1) {
+    const list = document.createElement("div");
+    list.className = "uc-models";
+    for (const x of days) {
+      const r = document.createElement("div");
+      r.className = "uc-model";
+      r.innerHTML = '<span></span><div class="uc-bar ' + barCls(x.d.pct) + '"><i style="width:' + Math.min(100, Math.max(x.d.pct > 0 ? 3 : 0, x.d.pct)) + '%"></i></div><span></span>';
+      r.firstChild.textContent = x.m.sub.toUpperCase() + " " + x.m.label;
+      r.lastChild.textContent = fmtPct(x.d.pct);
+      r.title = x.d.used + " of " + x.d.limit + " requests" + (x.d.resetAt ? " \u00b7 resets " + fmtClock(x.d.resetAt) : "");
+      list.appendChild(r);
+    }
+    box.appendChild(list);
+  }
+  const last = Math.max(0, ...MODELS.map(m => (quota[m.api] && quota[m.api].at) || 0));
+  const note = document.createElement("div");
+  note.className = "uc-note";
+  note.textContent = "from groq's rate-limit headers" + (last ? " \u00b7 last reply " + fmtClock(last) : "") + ". backups (gemini, cerebras) aren't counted.";
+  box.appendChild(note);
+}
+// the ring shows whichever window is fuller for the model you're on
+function renderUsage() {
+  const mi = typeof modelInfo === "function" ? modelInfo() : null;
+  if (!mi || !$("usageRing")) return;
+  const api = mi.backup ? (MODELS.find(m => m.sub === "main") || MODELS[0]).api : mi.api;
+  const mu = minuteUse(api), du = dailyUse(api);
+  const pct = Math.max(mu ? mu.pct : 0, du ? du.pct : 0);
+  const ring = $("usageRing");
+  $("usageArc").style.strokeDashoffset = String(47.12 * (1 - Math.min(100, pct) / 100));
+  ring.classList.toggle("mid", pct >= 60 && pct <= 85);
+  ring.classList.toggle("hot", pct > 85);
+  ring.title = "usage \u00b7 " + (mu || du ? (mu ? fmtPct(mu.pct) + " of this minute" : "") + (mu && du ? ", " : "") + (du ? fmtPct(du.pct) + " of today" : "") : "shows after your first reply");
+  if ($("usagePop").classList.contains("open")) fillUsageCard($("usageCard"));
+  if ($("pmenu").classList.contains("open")) fillUsageCard($("pmUsage"));
+}
+// hover opens it, a click pins it open, a click elsewhere closes it
+let usagePinned = false, usageHideT = 0;
+function openUsage() { clearTimeout(usageHideT); fillUsageCard($("usageCard")); $("usagePop").classList.add("open"); $("usageRing").classList.add("open"); $("usageRing").setAttribute("aria-expanded", "true"); }
+function closeUsage() { usagePinned = false; $("usagePop").classList.remove("open"); $("usageRing").classList.remove("open"); $("usageRing").setAttribute("aria-expanded", "false"); }
+$("usageRing").addEventListener("mouseenter", openUsage);
+$("usageRing").addEventListener("mouseleave", () => { if (!usagePinned) usageHideT = setTimeout(closeUsage, 250); });
+$("usagePop").addEventListener("mouseenter", () => clearTimeout(usageHideT));
+$("usagePop").addEventListener("mouseleave", () => { if (!usagePinned) usageHideT = setTimeout(closeUsage, 250); });
+$("usageRing").addEventListener("click", e => { e.stopPropagation(); if (usagePinned) closeUsage(); else { usagePinned = true; openUsage(); } });
+document.addEventListener("pointerdown", e => { if (usagePinned && !e.target.closest("#usagePop") && !e.target.closest("#usageRing")) closeUsage(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && $("usagePop").classList.contains("open")) closeUsage(); });
+setInterval(() => { if (!document.hidden) renderUsage(); }, 15000);   // windows reset on their own
+
 /* model switcher: the + menu list + settings segment, one source of truth (settings.model) */
 let setModelSeg = null;
 const fmtWhen = ms => { const m = Math.ceil(ms / 60000); return m < 60 ? m + "m" : Math.floor(m / 60) + "h" + (m % 60 ? (m % 60) + "m" : ""); };
@@ -3808,7 +4049,8 @@ function quotaState(m) {
   if (m.available === false || cooldownUntil[m.api] === Infinity) return { cls: "off", text: "not on key" };
   if (q.dailyUntil > now) return { cls: "warn", text: "daily cap · ~" + fmtWhen(q.dailyUntil - now) };
   if (cooldownUntil[m.api] > now) return { cls: "warn", text: "cooling " + Math.ceil((cooldownUntil[m.api] - now) / 1000) + "s" };
-  if (q.remReq !== undefined && q.limReq) return { cls: q.remReq < q.limReq * 0.1 ? "warn" : "", text: q.remReq + "/" + q.limReq + " req" };
+  const d = dailyUse(m.api);
+  if (d) return { cls: d.pct >= 85 ? "warn" : "", text: fmtPct(d.pct) + " today" };
   return { cls: "", text: "ready" };
 }
 const modelBtn = m => '<button class="pm-model" type="button" role="menuitemradio" data-model="' + m.v + '"><span class="radio"></span><span class="pm-name"><b></b><small></small></span><span class="pm-q"></span></button>';
@@ -3844,6 +4086,7 @@ function renderModelSwitch() {
     b.title = m.name + (na ? " · not available on this key" : " · " + m.hint);
   });
   list.classList.toggle("locked", generating);
+  fillUsageCard($("pmUsage")); renderUsage();
   $("thinkSeg").style.setProperty("--i", settings.think === "fast" ? 1 : 0);
   $("thinkSeg").querySelectorAll("[data-think]").forEach(b => { const on = b.dataset.think === settings.think; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); });
   $("pmGroq").textContent = "groq" + (backupProviders(false).length ? " · backup armed" : "");

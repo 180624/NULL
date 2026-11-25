@@ -204,3 +204,26 @@ describe("one-time migration from the old file:// page", () => {
     assert.equal((await call("/migrate/prefs")).prefs, null);
   });
 });
+
+describe("deleting a project", () => {
+  const S = require("../null_state.js");
+  test("the project and its threads move to data/deleted/, nothing is erased", async () => {
+    const p = S.createProject({ id: "p_deleteme", name: "Throwaway", now: "2026-11-25T12:00:00.000Z" });
+    assert.equal((await post("/project", { project: p })).ok, true);
+    await post("/chats", { put: [{ id: "thread_x", projectId: "p_deleteme", messages: [] }, { id: "keep_me", messages: [] }] });
+    const r = await post("/project/delete", { id: "p_deleteme" });
+    assert.equal(r.ok, true, r.error);
+    assert.equal(r.threads, 1);
+    assert.match(r.moved, /^data\/deleted\/p_deleteme-/);
+    const dest = path.join(DATA, "deleted", path.basename(r.moved));
+    assert.ok(fs.existsSync(path.join(dest, "project", "project_state.json")));
+    assert.ok(fs.existsSync(path.join(dest, "chats", "thread_x.json")));
+    assert.equal((await call("/project?id=p_deleteme")).status, 404);
+    const chats = (await call("/chats")).sessions.map(c => c.id);
+    assert.ok(chats.includes("keep_me") && !chats.includes("thread_x"), "other chats stay");
+  });
+  test("unknown or bad ids are refused", async () => {
+    assert.equal((await post("/project/delete", { id: "p_nothere1" })).status, 404);
+    assert.equal((await post("/project/delete", { id: "../../x" })).status, 400);
+  });
+});
