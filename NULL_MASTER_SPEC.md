@@ -113,7 +113,7 @@ The AI's reply contains normal prose for the user, plus at most **one** hidden t
 
 | Op | Effect |
 |---|---|
-| `add_item` | New decision (always `proposed`), assumption, question, requirement, constraint, component, milestone, task, conflict, risk or source |
+| `add_item` | New decision, assumption, question, requirement, constraint, component, milestone, task, conflict, risk or source. An AI-proposed decision is recorded **confirmed** only when you tick it (Q2); unticked, it isn't recorded and stays in the patch log |
 | `update_item` | Change fields of an existing item. It can never set a human-only status (below) |
 | `link` / `unlink` | Relations: `depends_on`, `supersedes`, `resolves`, `relates_to`, `part_of` |
 | `retire_item` | Mark an item `cut` or `dropped`, with a reason. It is never deleted |
@@ -238,7 +238,7 @@ Each file starts with YAML front-matter (`project`, `version`, `stage`) and the 
 |---|---|---|
 | **0** ✅ | Safety net: secret file removed from the project, `.gitignore`, `git init`, baseline commit | Done 2026-11-25 |
 | **1** ✅ | Remove Roblox Studio code in the order given in Part B §6.3. **Keep and decouple** the Obsidian vault and Markdown export support (vault startup separated from Studio polling; vault actions moved out of the agent loop). Uninstall the installed plugin. Remove the plugin source and benchmark (they remain in git history, commit `c47f458`). Archive the old chats once to `archive_roblox/` (Q6). | Done 2026-11-25. The app boots with no Studio code, and chat, backups, attachments and the vault still work |
-| **2** | `null_state.js` (schema, patch validator, apply, forward Undo, structural conflicts, Project Health, digest, `exportMarkdown`). Unit-tested in Node (`node --test`) **before any AI integration**. | Tests cover: stale `baseVersion`, duplicate ops, invalid references, circular dependencies, human-only op rejection, mode allow-lists, conflicts, forward Undo (v10 → restore v7 → v11), 30-version cap, byte-identical exports. **Verification checkpoint with you before Phase 3.** |
+| **2** 🔍 | Built 2026-11-25, 53/53 tests pass; **awaiting your checkpoint**. `null_state.js` (schema, patch validator, apply, forward Undo, structural conflicts, Project Health, digest, `exportMarkdown`). Unit-tested in Node (`node --test`) **before any AI integration**. | Tests cover: stale `baseVersion`, duplicate ops, invalid references, circular dependencies, human-only op rejection, mode allow-lists, conflicts, forward Undo (v10 → restore v7 → v11), 30-version cap, byte-identical exports. **Verification checkpoint with you before Phase 3.** |
 | **3** | AI proposals in **Architect** mode: `[[STATE_PATCH_BATCH]]` in the prompt and parser, state digest, before → after **Approve/Reject Patch Preview** cards, patch log, **multi-thread project switcher** (create, name, switch) | A messy idea becomes a structured state with no change applied without your click |
 | **4** | Stress Test, Scope Cut, Deconstruct (prompts plus allow-lists); 6-stage lifecycle UI (stage strip, `propose_stage` / `set_stage`, readiness hints) | All modes work on the same project |
 | **5** | Deterministic Markdown exports (the 3 files), vault overwrite mode, conflict list, Health indicator, version timeline with restore | Exports are byte-stable; health is explained |
@@ -255,6 +255,44 @@ Each file starts with YAML front-matter (`project`, `version`, `stage`) and the 
 | Q5 | Export destination | `.md` browser download by default; optional `NULL/<project>/` in the existing vault when the helper is running (A7) |
 | Q6 | Old Roblox chats | Archived once to `E:\NULL\archive_roblox\` (git-ignored) and cleared from the active UI. Done in Phase 1, on the first launch with the helper running |
 | Q7 | Where `project_state.json` lives | Disk at `E:\NULL\data\` through the helper, with an IndexedDB fallback behind a `StorageAdapter`; keys go to `.env` on the helper side (A8) |
+
+## A11. Engine reference (`null_state.js`, Phase 2)
+
+**Shapes**
+
+- **`project`** = `{ format: "null-project", schema: 1, state, versions[≤30], patchLog[] }`. The project container.
+- **`state`** (= `project_state.json`) = `{ schema, id, version, createdAt, updatedAt, meta: { name, oneLiner, stage }, counters, items[], links[] }`.
+  - Items are sorted by ID.
+  - Links are `{ from, rel, to }`.
+- **Item kinds and ID prefixes:**
+  - decision `D`, requirement `R`, constraint `K`, assumption `A`, question `Q`
+  - risk `RK`, component `C`, milestone `M`, task `T`, conflict `X`, source `S`
+- **IDs are never reused**, even after a delete or a restore.
+- **Every item records** `createdIn` / `updatedIn` (versions) and `origin: { threadId, messageId }` when it came from a chat.
+- **"Dead" statuses** (kept for history, ignored as live knowledge):
+  - `cut`, `dropped`, `rejected`, `superseded`, `split`, `dismissed`
+
+**Functions**
+
+| Function | What it does |
+|---|---|
+| `createProject({ id, name, oneLiner })` | New project at v1, stage `01_INTAKE` |
+| `parseBatch(text \| object)` | Pulls the single `[[STATE_PATCH_BATCH: …]]` out of a reply. Tolerates sloppy JSON |
+| `validateBatch(project, batch, { actor })` | Runs steps 1–8. Returns `ok`, `status` (`valid` / `rejected` / `stale`), errors with step numbers, and per-op `label`, `preTicked` and `describe` (before → after) for the approval card |
+| `approveBatch(project, batch, { approved, sourceThreadId, sourceMessageId })` | The **only** way a batch changes state. Auto-unticks ops that need unticked ones, re-validates the subset, applies it atomically as one new version, and logs everything |
+| `applyHuman(project, action)` | Human buttons: `confirm_decision`, `reject_decision`, `reopen_decision`, `resolve_conflict`, `dismiss_conflict`, `set_stage`, `delete_item`, `edit_item` |
+| `restoreVersion(project, n)` / `undo(project)` | Forward-only: restoring v7 at v10 creates v11 |
+| `findConflicts(state)` / `health(state)` | Structural conflicts, and Health with its reasons |
+| `digest(state, { maxTokens })` | The compact view each prompt carries, urgent items first |
+| `exportMarkdown(state)` | `PROJECT_BLUEPRINT.md`, `TASKS.md`, `DECISION_LOG.md`, byte-stable |
+| `serializeState(state)` | The bytes of `project_state.json` (sorted keys) |
+| `validateState(state)` | Checks a file loaded from disk or IndexedDB |
+
+**Rules worth knowing**
+
+- **No clock reads when you pass a time.** Every function takes `now`, so the tests use a fixed clock.
+- **Inputs are never mutated.** Every function returns a new project.
+- **Tests:** `node --test tests` (53 tests, built-in Node test runner, no packages).
 
 ---
 
