@@ -788,6 +788,24 @@
     return { added, removed, changed, stage: a.meta.stage !== b.meta.stage ? { from: a.meta.stage, to: b.meta.stage } : null };
   }
 
+  // a version diff as short readable lines, for the timeline (deterministic, newest state b against older a)
+  function diffSummary(a, b) {
+    const d = diffStates(a, b);
+    const ia = new Map(a.items.map(x => [x.id, x])), ib = new Map(b.items.map(x => [x.id, x]));
+    const short = v => { const t = v === undefined ? "\u2014" : typeof v === "string" ? v : stable(v); return t.length > 60 ? t.slice(0, 57) + "..." : t; };
+    const out = [];
+    if (d.stage) out.push("stage " + d.stage.from + " \u2192 " + d.stage.to);
+    for (const id of d.added) { const x = ib.get(id); out.push("+ " + id + " " + x.kind + ": " + short(labelOf(x))); }
+    for (const id of d.removed) { const x = ia.get(id); out.push("\u2212 " + id + " " + x.kind + " deleted: " + short(labelOf(x))); }
+    for (const c of d.changed) {
+      const x = ia.get(c.id), y = ib.get(c.id);
+      const parts = c.fields.filter(f => !["updatedIn", "createdIn", "origin", "statusNote", "confirmedIn"].includes(f))
+        .map(f => f === "links" ? "links changed" : f + " " + short(x[f]) + " \u2192 " + short(y[f]));
+      if (parts.length) out.push("~ " + c.id + " " + parts.join("; "));
+    }
+    return out;
+  }
+
   /* ================================================================
      9. structural conflicts (A6.6) and project health (A6.7)
      ================================================================ */
@@ -996,16 +1014,29 @@
     const parent = t => { const l = state.links.find(l => l.rel === "part_of" && l.from === t.id && kindOfId(l.to) === "milestone"); return l ? l.to : null; };
     const box = t => (t.status === "done" ? "[x]" : "[ ]") + " " + t.id + " " + mdLine(t.text) + (t.status === "doing" ? " _(in progress)_" : "") + depText(t.id);
     const taskLines = list => list.length ? topoOrder(list, state).map(t => "- " + box(t)).join("\n") : "_No tasks._";
-    const tparts = [frontMatter(state, "TASKS"), "# Tasks \u2014 " + mdLine(state.meta.name), ""];
+    // a hand-off header, so the file can go straight to a coding agent (Claude Code, Codex)
+    const blockingQs = of("question", x => x.status === "open" && x.blocking);
+    const tparts = [frontMatter(state, "TASKS"), "# Tasks \u2014 " + mdLine(state.meta.name), "",
+      "## Hand-off", "",
+      "This is the execution plan for a coding agent. Work through the milestones in the order below; inside a milestone, follow the task order (dependencies come first).", "",
+      "- Project: " + mdLine(state.meta.oneLiner || state.meta.name),
+      "- Stage: " + state.meta.stage + " \u00b7 version " + state.version,
+      "- Scope and architecture: PROJECT_BLUEPRINT.md. Reasons behind each choice: DECISION_LOG.md.",
+      "- Confirmed decisions are fixed. If a task would contradict one, stop and ask instead of changing it.",
+      "- Do not guess answers to open questions. If one blocks a task, stop and ask.",
+      "- Mark progress in NULL, not in this file: it is regenerated from project_state.json.", "",
+      "### Constraints", "", bullets(of("constraint", x => x.status === "active"), x => x.id + " " + mdLine(x.text)), "",
+      "### Blocking questions", "", bullets(blockingQs, q => q.id + " " + mdLine(q.text)), "",
+      "## Plan", ""];
     for (const m of milestones) {
-      tparts.push("## " + m.id + " " + mdLine(m.name) + (m.status === "done" ? " (done)" : ""), "");
+      tparts.push("### " + m.id + " " + mdLine(m.name) + (m.status === "done" ? " (done)" : ""), "");
       if (m.goal) tparts.push(mdLine(m.goal), "");
       const d = deps(m.id);
       if (d.length) tparts.push("Depends on: " + d.join(", "), "");
       tparts.push(taskLines(tasks.filter(t => parent(t) === m.id)), "");
     }
     const loose = tasks.filter(t => !parent(t) || !milestones.some(m => m.id === parent(t)));
-    if (loose.length || !milestones.length) tparts.push("## Unassigned", "", taskLines(loose), "");
+    if (loose.length || !milestones.length) tparts.push("### Unassigned", "", taskLines(loose), "");
     const tasksMd = tparts.join("\n");
 
     // DECISION_LOG.md
@@ -1033,9 +1064,9 @@
   const serializeState = state => JSON.stringify(JSON.parse(stable(state)), null, 2) + "\n";
 
   return {
-    SCHEMA, MAX_VERSIONS, MAX_OPS, STAGES, MODES, KINDS, RELS, OPS, HUMAN_ONLY, MODE_RULES,
+    SCHEMA, MAX_VERSIONS, MAX_OPS, STAGES, MODES, KINDS, RELS, OPS, HUMAN_ONLY, MODE_RULES, GENERATED,
     createProject, validateState, parseBatch, validateBatch, approveBatch, applyHuman,
-    restoreVersion, undo, diffStates, findConflicts, health, readiness, digest, exportMarkdown, serializeState,
+    restoreVersion, undo, diffStates, diffSummary, findConflicts, health, readiness, digest, exportMarkdown, serializeState,
     idCmp, kindOfId
   };
 });

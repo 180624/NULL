@@ -515,7 +515,7 @@ describe("deterministic exports", () => {
     assert.match(md["PROJECT_BLUEPRINT.md"], /- R-1 \[must\] Students can sign in/);
     assert.match(md["PROJECT_BLUEPRINT.md"], /- Q-1 \*\*\(blocking\)\*\* Is SSO required at launch\?/);
     // tasks in dependency order: T-3 (landing page) depends on T-2, ties by id
-    assert.match(md["TASKS.md"], /## M-1 MVP\n\nFirst paying tutor\n\n- \[ \] T-1 Set up auth provider\n- \[ \] T-2 Build booking API\n- \[ \] T-3 Write landing page \(depends on T-2\)\n/);
+    assert.match(md["TASKS.md"], /\n### M-1 MVP\n\nFirst paying tutor\n\n- \[ \] T-1 Set up auth provider\n- \[ \] T-2 Build booking API\n- \[ \] T-3 Write landing page \(depends on T-2\)\n/);
     assert.match(md["DECISION_LOG.md"], /## D-1 — Ship as a web app first\n\n- Status: superseded\n- Confirmed in: v2\n- Rationale: Fastest path to users\n- Superseded by: D-2\n- Note: superseded by D-2\n- Recorded in: v2 · manual/);
     assert.match(md["DECISION_LOG.md"], /## D-2 — Ship as a PWA\n\n- Status: confirmed\n- Confirmed in: v3\n- Rationale: One codebase\n- Supersedes: D-1\n- Recorded in: v3 · thread t_plan/);
     for (const f of Object.values(md)) assert.ok(f.endsWith("\n") && !f.endsWith("\n\n"));

@@ -197,6 +197,27 @@ kbd { font-family: var(--mono); font-size: 10px; color: #575757; border: 1px sol
 .pd-ready { margin-top: 4px; font-size: 12.5px; color: #8a8a8a; line-height: 1.6; }
 .pd-ready ul { margin: 2px 0 0 16px; color: #bdbdbd; }
 @media (max-width: 560px) { .pd-stages { grid-template-columns: repeat(3, 1fr); } }
+/* project panel: health, conflicts, export, history (phase 5) */
+.pd-health ul, .pd-conf ul { margin: 4px 0 0 16px; color: #bdbdbd; font-size: 12.5px; line-height: 1.6; }
+.pd-rule { margin-top: 7px; font-size: 11.5px; color: #5a5a5a; line-height: 1.55; }
+.pd-x { border: 1px solid #1c1c1c; border-radius: 9px; padding: 9px 11px; margin-bottom: 6px; font-size: 12.5px; color: #ddd; line-height: 1.5; }
+.pd-x b { font-family: var(--mono); font-weight: 500; font-size: 11px; color: #fff; margin-right: 6px; }
+.pd-sub { font-size: 11.5px; color: #7a7a7a; margin-top: 3px; overflow-wrap: anywhere; }
+.pd-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+.pd-acts input { flex: 1 1 180px; min-width: 0; height: 28px; padding: 0 9px; border-radius: 8px; border: 1px solid #262626; background: #070707; color: #eee; font-size: 12.5px; outline: none; }
+.pd-acts input:focus { border-color: #444; }
+.pd-note { font-size: 12px; color: #7a7a7a; margin-top: 6px; line-height: 1.55; overflow-wrap: anywhere; }
+.pd-note.good { color: #cfcfcf; }
+.pd-v { border-bottom: 1px solid #141414; }
+.pd-vh { display: grid; grid-template-columns: 40px 1fr auto; gap: 8px; width: 100%; padding: 6px 2px; text-align: left; font: 11.5px/1.5 var(--mono); color: #9a9a9a; }
+.pd-vh:hover { color: #fff; }
+.pd-vh .n { color: #e6e6e6; }
+.pd-vh .t { color: #4a4a4a; }
+.pd-vd { display: none; padding: 0 2px 10px 48px; }
+.pd-v.open .pd-vd { display: block; }
+.pd-vd ul { list-style: none; font: 11.5px/1.6 var(--mono); color: #bdbdbd; overflow-wrap: anywhere; }
+.pd-state summary { cursor: pointer; font-family: var(--mono); font-size: 10.5px; letter-spacing: .2em; color: #666; margin-bottom: 8px; }
+.pd-state summary:hover { color: #bbb; }
 /* mode picker in the + menu (project threads only) */
 .pm-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin: 0 4px 4px; padding: 3px; border-radius: 10px; border: 1px solid #1e1e1e; background: #080808; }
 .pm-modes[hidden], .pm-sec[hidden] { display: none; }
@@ -3038,23 +3059,35 @@ function renderProject() {
   }
   if ($("projModal").classList.contains("open")) renderProjectPanel();
 }
+// panel state that has to survive a re-render (the panel redraws after every save)
+const pd = { resolving: null, resolveText: "", openVersion: null, confirmRestore: null, vaultMsg: "", vaultGood: false, vaultFor: 0 };
+const pdEl = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const pdBtn = (label, act, extra, solid) => { const b = pdEl("button", "btn sm" + (solid ? " solid" : ""), label); b.type = "button"; b.dataset.pd = act; if (extra != null) b.dataset.arg = extra; return b; };
+function itemLabel(s, id) { const it = s.items.find(x => x.id === id); return it ? id + " " + (it.text || it.name || "") : id; }
+const helperCanExport = () => helper.up && helper.version >= 5;
+
 function renderProjectPanel() {
   if (!inProject()) { closeProjectPanel(); return; }
+  const body = $("projBody"), keep = body.scrollTop, keepModal = $("projModal").scrollTop;
   const s = activeProject.state, h = ST.health(s);
   $("projModalTitle").textContent = "PROJECT · " + s.meta.name.toUpperCase();
-  $("projBody").innerHTML =
+  body.innerHTML =
     '<div class="pd-sec"><h4>STAGE</h4><div class="pd-stages"></div><div class="pd-q"></div><div class="pd-ready"></div></div>' +
     '<div class="pd-sec"><h4>HEALTH</h4><div class="pd-health"></div></div>' +
-    '<div class="pd-sec"><h4></h4><pre></pre></div>' +
+    '<div class="pd-sec"><h4>CONFLICTS</h4><div class="pd-conf"></div></div>' +
+    '<div class="pd-sec"><h4>EXPORT</h4><div class="pd-export"></div></div>' +
+    '<div class="pd-sec"><h4>HISTORY</h4><div class="pd-hist"></div></div>' +
+    '<div class="pd-sec"><details class="pd-state"><summary></summary><pre></pre></details></div>' +
     '<div class="pd-sec"><h4>PATCH LOG</h4><div class="pd-log"></div></div>' +
     '<div class="field-hint" id="pdWhere"></div>';
-  const hb = $("projBody").querySelector(".pd-health");
-  hb.textContent = h.symbol + " " + h.level.replace("_", " ") + " \u2014 " + h.reasons.join("; ");
   renderStages(s);
-  const secs = $("projBody").querySelectorAll(".pd-sec");
-  secs[2].querySelector("h4").textContent = "STATE · V" + s.version + " · " + s.meta.stage;
-  secs[2].querySelector("pre").textContent = ST.digest(s, { maxTokens: 6000 });
-  const log = $("projBody").querySelector(".pd-log");
+  renderHealthPanel(s, h);
+  renderConflicts(s);
+  renderExportPanel(s);
+  renderTimeline(s);
+  body.querySelector(".pd-state summary").textContent = "FULL STATE \u00b7 V" + s.version + " \u00b7 " + s.meta.stage;
+  body.querySelector(".pd-state pre").textContent = ST.digest(s, { maxTokens: 6000 });
+  const log = body.querySelector(".pd-log");
   const entries = activeProject.patchLog.slice(-25).reverse();
   if (!entries.length) log.textContent = "nothing proposed yet.";
   for (const e of entries) {
@@ -3063,14 +3096,187 @@ function renderProjectPanel() {
     const c = row.children;
     c[0].textContent = "#" + e.n;
     c[1].textContent = e.status;
-    c[2].textContent = (e.summary || (e.ops && e.ops.length ? e.ops.map(o => o.op).join(", ") : "")) + (e.actor === "human" ? " (you)" : "");
+    c[2].textContent = (e.summary || (e.ops && e.ops.length ? e.ops.map(o => o.op).join(", ") : "")) + (e.actor === "human" ? " (you)" : e.mode ? " \u00b7 " + e.mode.replace("_", " ") : "");
     c[3].textContent = e.appliedVersion ? "v" + e.appliedVersion : "";
     log.appendChild(row);
   }
   $("pdWhere").textContent = store.where() === "disk"
     ? "saved to E:\\NULL\\data\\projects\\" + s.id + "\\project_state.json"
     : "saved in this browser only. open null from its shortcut to save to disk.";
+  body.scrollTop = keep; $("projModal").scrollTop = keepModal;
+  if (pd.resolving) { const inp = body.querySelector(".pd-resolve-input"); if (inp) inp.focus(); }
 }
+
+// health: the level, every reason, and the rule behind it (A6.7)
+function renderHealthPanel(s, h) {
+  const box = $("projBody").querySelector(".pd-health");
+  box.appendChild(pdEl("div", "", h.symbol + " " + h.level.replace("_", " ")));
+  const ul = pdEl("ul");
+  for (const r of h.reasons) ul.appendChild(pdEl("li", "", r));
+  box.appendChild(ul);
+  box.appendChild(pdEl("div", "pd-rule", "how it's worked out: \u25cf healthy = no open conflicts, no blocking questions, no high-risk assumption still untested. " +
+    "\u25d0 attention = any of those. \u25cb at risk = 3 or more conflicts, a confirmed decision caught in a structural conflict, or 5 or more blocking questions from 03 definition on. same state, same answer."));
+}
+
+// conflicts: the ones null proposed (you resolve or dismiss them) and the ones code finds (fixed by changing the items)
+function renderConflicts(s) {
+  const box = $("projBody").querySelector(".pd-conf");
+  const open = s.items.filter(x => x.kind === "conflict" && x.status === "open");
+  const structural = ST.findConflicts(s);
+  const closed = s.items.filter(x => x.kind === "conflict" && x.status !== "open").length;
+  if (!open.length && !structural.length) box.appendChild(pdEl("div", "pd-note", "no open conflicts." + (closed ? " " + closed + " resolved or dismissed earlier." : "")));
+  for (const x of open) {
+    const card = pdEl("div", "pd-x");
+    card.appendChild(pdEl("b", "", x.id));
+    card.appendChild(document.createTextNode(x.text));
+    card.appendChild(pdEl("div", "pd-sub", "between " + (x.between || []).map(id => itemLabel(s, id)).join("  \u00b7  ")));
+    const acts = pdEl("div", "pd-acts");
+    if (pd.resolving === x.id) {
+      const inp = pdEl("input", "pd-resolve-input");
+      inp.placeholder = "how was it resolved? (stored as written)";
+      inp.maxLength = 1000;
+      inp.value = pd.resolveText;
+      inp.dataset.pdInput = "resolve";
+      acts.append(inp, pdBtn("save", "resolve-save", x.id, true), pdBtn("cancel", "resolve-cancel", x.id));
+    } else acts.append(pdBtn("resolve", "resolve", x.id), pdBtn("dismiss", "dismiss", x.id));
+    card.appendChild(acts);
+    box.appendChild(card);
+  }
+  if (structural.length) {
+    box.appendChild(pdEl("div", "pd-note", "found by code" + (open.length ? "" : "") + ": these clear when the items involved change (ask null in architect or scope cut, or edit them)."));
+    const ul = pdEl("ul");
+    for (const c of structural) ul.appendChild(pdEl("li", "", (c.critical ? "\u25cb " : "") + c.message));
+    box.appendChild(ul);
+  }
+}
+
+// exports: always a browser download; a copy in the obsidian vault when the helper and a vault are there
+const EXPORT_FILES = ["PROJECT_BLUEPRINT.md", "TASKS.md", "DECISION_LOG.md"];
+function renderExportPanel(s) {
+  const box = $("projBody").querySelector(".pd-export");
+  const acts = pdEl("div", "pd-acts");
+  acts.append(pdBtn("download all 3", "dl-all", null, true), ...EXPORT_FILES.map(f => pdBtn(f, "dl", f)), pdBtn("project_state.json", "dl-state"));
+  box.appendChild(acts);
+  box.appendChild(pdEl("div", "pd-note", "generated from v" + s.version + ". the same version always gives the same bytes. TASKS.md opens with a hand-off for claude code or codex."));
+  const folder = "NULL/" + (s.meta.name.replace(/[\\/:*?"<>|#^[\]]+/g, "-").replace(/\s+/g, " ").trim() || s.id) + "/";
+  if (helperCanExport() && vault.ok) {
+    const v = pdEl("div", "pd-acts");
+    v.append(pdBtn("save to vault \u00b7 " + folder, "vault"));
+    box.appendChild(v);
+    const fresh = pd.vaultMsg && pd.vaultFor === s.version;   // a message about an older version would mislead
+    box.appendChild(pdEl("div", "pd-note" + (fresh && pd.vaultGood ? " good" : ""), (fresh && pd.vaultMsg) || "overwrites only the files null generated for this project in " + vault.name + "/" + folder + ". your own notes are never touched."));
+  } else {
+    box.appendChild(pdEl("div", "pd-note", !helper.up ? "a copy in your obsidian vault needs the local helper: open null from its shortcut."
+      : !helperCanExport() ? "the helper running is an older one. close null and open it from its shortcut to save into the vault."
+      : "set your obsidian vault in settings to also save these into " + folder));
+  }
+}
+function downloadExports(which) {
+  const s = activeProject.state;
+  const md = ST.exportMarkdown(s);
+  const files = which === "all" ? EXPORT_FILES : [which];
+  files.forEach((f, k) => setTimeout(() => download(f, md[f], "text/markdown;charset=utf-8"), k * 350));
+  toast((files.length > 1 ? files.length + " files" : files[0]) + " \u00b7 v" + s.version, "save");
+}
+async function exportToVault() {
+  const s = activeProject.state;
+  pd.vaultMsg = "saving..."; pd.vaultGood = false; pd.vaultFor = s.version; renderProjectPanel();
+  const r = await bridgeFetch("/project/vault-export", { method: "POST", body: JSON.stringify({ id: s.id, version: s.version }), timeout: VAULT_TIMEOUT });
+  if (r.ok) {
+    const changed = r.files.filter(f => f.changed).length;
+    pd.vaultMsg = "saved v" + r.version + " to " + vault.name + "/" + r.folder + "/ \u00b7 " + (changed ? changed + " updated" : "nothing changed") + (changed < r.files.length ? ", " + (r.files.length - changed) + " already up to date" : "");
+    pd.vaultGood = true;
+    toast("vault: " + r.folder + " \u00b7 v" + r.version, "save");
+  } else {
+    pd.vaultMsg = r.status === 409 && r.version ? "the disk copy is v" + r.version + ", this window shows v" + s.version + ". reloaded: export again." : "not saved: " + (r.error || "the helper didn't answer");
+    if (r.status === 409 && r.version) { await reloadActiveProject(true); pd.vaultFor = activeProject.state.version; }
+    toast("vault export failed", "x");
+  }
+  if ($("projModal").classList.contains("open")) renderProjectPanel();
+}
+
+// history: every kept version, what changed in it, and restore (forward-only: restoring makes a new version)
+function versionLabel(v) {
+  if (v.restoredFrom) return "restored from v" + v.restoredFrom + " (you)";
+  const e = v.batch ? activeProject.patchLog[v.batch - 1] : null;
+  if (v.actor === "human" && e && e.ops && e.ops[0]) return e.ops[0].op.replace(/_/g, " ") + " (you)";
+  if (v.version === 1) return "project created";
+  return (v.note || "approved patch") + (e && e.mode ? " \u00b7 " + e.mode.replace("_", " ") : "");
+}
+function renderTimeline(s) {
+  const box = $("projBody").querySelector(".pd-hist");
+  const vs = activeProject.versions;
+  if (vs.length > 1) {
+    const top = pdEl("div", "pd-acts");
+    top.append(pdBtn(pd.confirmRestore === -1 ? "click again: v" + (s.version - 1) + " comes back as v" + (s.version + 1) : "undo v" + s.version, "undo", null, pd.confirmRestore === -1));
+    box.appendChild(top);
+  }
+  for (let i = vs.length - 1; i >= 0; i--) {
+    const v = vs[i], cur = v.version === s.version;
+    const row = pdEl("div", "pd-v" + (cur ? " cur" : "") + (pd.openVersion === v.version ? " open" : ""));
+    const head = pdEl("button", "pd-vh"); head.type = "button"; head.dataset.pd = "ver"; head.dataset.arg = v.version;
+    head.append(pdEl("span", "n", "v" + v.version), pdEl("span", "", versionLabel(v) + (cur ? " \u00b7 current" : "")), pdEl("span", "t", ago(Date.parse(v.at))));
+    row.appendChild(head);
+    const det = pdEl("div", "pd-vd");
+    const prev = vs[i - 1];
+    const lines = prev ? ST.diffSummary(prev.state, v.state) : [v.version === 1 ? "the empty project" : "older versions are no longer kept, so there's nothing to compare with"];
+    const ul = pdEl("ul");
+    for (const l of lines.length ? lines : ["no changes to items or stage"]) ul.appendChild(pdEl("li", "", l));
+    det.appendChild(ul);
+    if (!cur) {
+      const acts = pdEl("div", "pd-acts");
+      const armed = pd.confirmRestore === v.version;
+      acts.append(pdBtn(armed ? "click again: v" + v.version + " comes back as v" + (s.version + 1) : "restore v" + v.version, "restore", v.version, armed));
+      acts.appendChild(pdEl("span", "pd-note", "nothing is lost: v" + (v.version + 1) + "\u2013v" + s.version + " stay in history."));
+      det.appendChild(acts);
+    }
+    row.appendChild(det);
+    box.appendChild(row);
+  }
+  box.appendChild(pdEl("div", "pd-note", "the last " + ST.MAX_VERSIONS + " versions are kept. the patch log below keeps everything."));
+}
+
+// one human action (resolve, dismiss, stage, restore) = one new version, saved right away
+async function humanChange(make, okText) {
+  if (!inProject() || patchBusy) return false;
+  patchBusy = true;
+  const r = make(activeProject);
+  const saved = r.ok && await persistProject(r.project);
+  patchBusy = false;
+  if (saved) { toast(okText + " \u00b7 saved as v" + r.version, "check"); rerenderPatchCards(); return true; }
+  if (!r.ok) toast("not done: " + (r.error || (r.errors && r.errors[0] && r.errors[0].message) || r.status), "x");
+  return false;
+}
+async function panelAction(act, arg) {
+  if (act === "resolve") { pd.resolving = arg; pd.resolveText = ""; renderProjectPanel(); return; }
+  if (act === "resolve-cancel") { pd.resolving = null; renderProjectPanel(); return; }
+  if (act === "resolve-save") {
+    const text = pd.resolveText.trim();
+    if (!text) { toast("write how it was resolved first", "x"); return; }
+    pd.resolving = null;
+    await humanChange(p => ST.applyHuman(p, { op: "resolve_conflict", id: arg, resolution: text }), arg + " resolved");
+    return;
+  }
+  if (act === "dismiss") { await humanChange(p => ST.applyHuman(p, { op: "dismiss_conflict", id: arg, reason: "dismissed by the user" }), arg + " dismissed"); return; }
+  if (act === "dl-all") return downloadExports("all");
+  if (act === "dl") return downloadExports(arg);
+  if (act === "dl-state") { download("project_state.json", ST.serializeState(activeProject.state), "application/json"); toast("project_state.json \u00b7 v" + activeProject.state.version, "save"); return; }
+  if (act === "vault") return exportToVault();
+  if (act === "ver") { const n = Number(arg); pd.openVersion = pd.openVersion === n ? null : n; pd.confirmRestore = null; renderProjectPanel(); return; }
+  if (act === "restore" || act === "undo") {
+    const n = act === "undo" ? -1 : Number(arg);
+    if (pd.confirmRestore !== n) { pd.confirmRestore = n; renderProjectPanel(); return; }
+    pd.confirmRestore = null;
+    const target = n === -1 ? activeProject.state.version - 1 : n;
+    if (!(await humanChange(p => ST.restoreVersion(p, target), "v" + target + " restored"))) renderProjectPanel();
+  }
+}
+$("projBody").addEventListener("input", e => { if (e.target.dataset.pdInput === "resolve") pd.resolveText = e.target.value; });
+$("projBody").addEventListener("keydown", e => {
+  if (e.target.dataset.pdInput !== "resolve") return;
+  if (e.key === "Enter") { e.preventDefault(); panelAction("resolve-save", pd.resolving); }
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); panelAction("resolve-cancel"); }
+});
 // the six stages as buttons. clicking one is the human-only set_stage: a new version, never blocked by the hints
 function renderStages(s) {
   const at = ST.STAGES.indexOf(s.meta.stage);
@@ -3091,16 +3297,16 @@ function renderStages(s) {
   }
 }
 async function setStage(to) {
-  if (!inProject() || patchBusy || !ST.STAGES.includes(to) || to === activeProject.state.meta.stage) return;
-  patchBusy = true;
-  const r = ST.applyHuman(activeProject, { op: "set_stage", to });
-  const saved = r.ok && await persistProject(r.project);
-  patchBusy = false;
-  if (saved) { toast("stage: " + stageLabel(to) + " \u00b7 saved as v" + r.version, "check"); rerenderPatchCards(); }
-  else if (!r.ok) toast("couldn't set the stage: " + ((r.errors && r.errors[0] && r.errors[0].message) || r.status), "x");
+  if (!inProject() || !ST.STAGES.includes(to) || to === activeProject.state.meta.stage) return;
+  await humanChange(p => ST.applyHuman(p, { op: "set_stage", to }), "stage: " + stageLabel(to));
 }
-$("projBody").addEventListener("click", e => { const b = e.target.closest("[data-stage]"); if (b) setStage(b.dataset.stage); });
-function openProjectPanel() { if (!inProject()) return; renderProjectPanel(); $("projModal").classList.add("open"); $("projScrim").classList.add("open"); }
+$("projBody").addEventListener("click", e => {
+  const st = e.target.closest("[data-stage]");
+  if (st) { setStage(st.dataset.stage); return; }
+  const b = e.target.closest("[data-pd]");
+  if (b) panelAction(b.dataset.pd, b.dataset.arg);
+});
+function openProjectPanel() { if (!inProject()) return; Object.assign(pd, { resolving: null, openVersion: null, confirmRestore: null, vaultMsg: "", vaultGood: false }); renderProjectPanel(); $("projModal").classList.add("open"); $("projScrim").classList.add("open"); }
 function closeProjectPanel() { $("projModal").classList.remove("open"); $("projScrim").classList.remove("open"); }
 $("projStrip").onclick = openProjectPanel;
 $("projClose").onclick = closeProjectPanel;

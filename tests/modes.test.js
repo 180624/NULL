@@ -199,3 +199,38 @@ describe("stage readiness hints (soft, never blocking)", () => {
     assert.equal(human(ahead, { op: "set_stage", to: "01_INTAKE" }).state.meta.stage, "01_INTAKE");
   });
 });
+
+describe("phase 5: timeline diff and the hand-off export", () => {
+  test("diffSummary explains a version in short lines", () => {
+    const a = built();
+    const b = ok(run(a, "scope_cut", [
+      { op: "update_item", id: "R-3", set: { priority: "could", status: "later" } },
+      { op: "retire_item", id: "C-3", as: "cut", reason: "External video links" },
+      { op: "add_item", kind: "decision", item: { text: "Launch with external video links" } }
+    ]));
+    const c = human(b, { op: "set_stage", to: "02_INTERROGATION" });
+    assert.deepEqual(S.diffSummary(a.state, b.state), [
+      "+ D-2 decision: Launch with external video links",
+      "~ R-3 priority must → could; status in → later",
+      "~ C-3 status active → cut"
+    ]);
+    assert.deepEqual(S.diffSummary(b.state, c.state), ["stage 01_INTAKE → 02_INTERROGATION"]);
+    const d = human(c, { op: "delete_item", id: "Q-1" });
+    assert.deepEqual(S.diffSummary(c.state, d.state), ["− Q-1 question deleted: Is SSO required at launch?"]);
+  });
+  test("TASKS.md opens with a neutral hand-off for a coding agent, then the plan", () => {
+    let p = ok(run(built(), "architect", [
+      { op: "add_item", kind: "constraint", item: { text: "Budget under 50 EUR a month" } },
+      { op: "update_item", id: "Q-1", set: { blocking: true } },
+      { op: "add_item", kind: "milestone", ref: "m", item: { name: "Beta" } },
+      { op: "add_item", kind: "task", ref: "t", item: { text: "Build sign-in" } },
+      { op: "link", from: "t", rel: "part_of", to: "m" }
+    ]));
+    const md = S.exportMarkdown(p.state)["TASKS.md"];
+    assert.match(md, /# Tasks — Tutor app\n\n## Hand-off\n\nThis is the execution plan for a coding agent\./);
+    assert.match(md, /- Project: Pairs students with tutors\n- Stage: 01_INTAKE · version 3\n/);
+    assert.match(md, /Confirmed decisions are fixed\. If a task would contradict one, stop and ask/);
+    assert.match(md, /### Constraints\n\n- K-1 Budget under 50 EUR a month\n\n### Blocking questions\n\n- Q-1 Is SSO required at launch\?\n\n## Plan\n\n### M-1 Beta\n\n- \[ \] T-1 Build sign-in\n$/);
+    assert.equal(md, S.exportMarkdown(JSON.parse(JSON.stringify(p.state)))["TASKS.md"]);
+  });
+});
