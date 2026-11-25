@@ -856,7 +856,12 @@ main { container-type: inline-size; container-name: main; }
         <div class="slash" id="slash" role="listbox"></div>
         <div class="attach-row" id="attachRow"></div>
         <div class="input-row">
+          <!-- @local-only:start -->
           <button class="plus-btn" id="plusBtn" type="button" title="mode, model, think mode, attach, obsidian" aria-haspopup="menu" aria-expanded="false" aria-controls="pmenu"><span data-icon="plus"></span></button>
+          <!-- @local-only:end -->
+          <!-- @web-only:start
+          <button class="plus-btn" id="plusBtn" type="button" title="mode, brain, attach" aria-haspopup="menu" aria-expanded="false" aria-controls="pmenu"><span data-icon="plus"></span></button>
+          @web-only:end -->
           <button class="mode-tag" id="modeTag" type="button" title="leave mode"></button>
           <textarea id="prompt" rows="1" placeholder="talk to null...  / for commands" spellcheck="false"></textarea>
           <button class="model-badge" id="modelBadge" type="button" title="model and think mode"><span class="dot"></span><span id="badgeText">main</span></button>
@@ -867,19 +872,28 @@ main { container-type: inline-size; container-name: main; }
         <div class="pmenu" id="pmenu" role="menu" aria-label="null options">
           <div class="pm-sec" id="pmModeSec" hidden><span>MODE</span><span>this thread</span></div>
           <div class="pm-modes" id="modeSeg" role="radiogroup" aria-label="project mode" hidden></div>
+          <!-- @local-only:start -->
           <div class="pm-sec"><span>MODEL</span><span id="pmGroq">groq</span></div>
+          <!-- @local-only:end -->
+          <!-- @web-only:start
+          <div class="pm-sec"><span>BRAIN</span><span id="pmGroq"></span></div>
+          @web-only:end -->
           <div class="pm-models" id="mswitch" role="group" aria-label="model"></div>
           <div class="pm-usage"><div class="usage-card" id="pmUsage"></div></div>
+          <!-- @local-only:start -->
           <div class="pm-sec"><span>THINK</span></div>
           <div class="pm-think" id="thinkSeg" role="radiogroup" aria-label="think mode"><span class="ind"></span>
             <button type="button" role="radio" data-think="deep">deep<small>reasons first</small></button>
             <button type="button" role="radio" data-think="fast">fast<small>answers now</small></button>
           </div>
+          <!-- @local-only:end -->
           <div class="pm-div"></div>
           <button class="pm-item" id="pmAttach" type="button" role="menuitem"><span data-icon="clip"></span><span class="pm-t">attach file / image<small>code, text, png, jpg, webp · or drop it in</small></span></button>
           <button class="pm-item" id="canvasBtn" type="button" role="menuitem"><span data-icon="panel"></span><span class="pm-t">code canvas</span><kbd>ctrl+e</kbd></button>
           <div class="pm-div"></div>
+          <!-- @local-only:start -->
           <button class="pm-item pm-toggle" id="vaultChip" type="button" role="menuitemcheckbox" aria-checked="false"><span data-icon="file"></span><span class="pm-t">obsidian vault<small id="vaultSub">no vault yet</small></span><span class="sw-mini"></span></button>
+          <!-- @local-only:end -->
         </div>
       </div>
       <div class="hint-row">
@@ -936,6 +950,7 @@ main { container-type: inline-size; container-name: main; }
         <div class="seg" id="segModel"></div>
         <div class="field-hint" id="modelHint"></div>
       </div>
+      <!-- @local-only:start -->
       <div class="field" id="groqField">
         <div class="field-row"><label for="setGroq">groq api key</label><span class="val" id="groqVal"></span></div>
         <div class="key-row">
@@ -944,6 +959,7 @@ main { container-type: inline-size; container-name: main; }
         </div>
         <div class="field-hint">null runs on groq, so this is required. free key at <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com</a>. <span data-keywhere>kept in this browser's local storage</span>; your messages are sent to groq.</div>
       </div>
+      <!-- @local-only:end -->
       <div class="field">
         <div class="field-row"><label for="setTemp">temperature</label><span class="val" id="tempVal"></span></div>
         <input type="range" id="setTemp" min="0" max="1.5" step="0.05">
@@ -952,11 +968,17 @@ main { container-type: inline-size; container-name: main; }
       <div class="field">
         <div class="field-row"><span class="field-label">max context</span><span class="val" id="ctxVal"></span></div>
         <div class="seg" id="segCtx"></div>
+        <!-- @local-only:start -->
         <div class="field-hint">how much chat null remembers (replies can run up to 4096 tokens on top). free groq keys have small per-minute token limits, so very long chats may need a paid / dev tier key.</div>
+        <!-- @local-only:end -->
+        <!-- @web-only:start
+        <div class="field-hint">how much chat null remembers (replies can run up to 4096 tokens on top). long chats use more of your compute.</div>
+        @web-only:end -->
       </div>
       <label class="toggle"><span class="t-name">style lock</span><input type="checkbox" id="setLock"><span class="sw"></span><small>adds a short reminder to each message so null keeps its voice, even deep into a long chat.</small></label>
       <label class="toggle"><span class="t-name">strict punctuation</span><input type="checkbox" id="setPunct"><span class="sw"></span><small>turns stray exclamation marks in prose into periods. code is never touched.</small></label>
     </section>
+    <!-- @local-only:start -->
     <section>
       <div class="sec-title"><h4>BACKUP PROVIDERS</h4><span class="val" id="backupVal">off</span></div>
       <div class="field-hint" style="margin:-2px 0 12px">free and optional. groq answers first. code work (scripts, fixes, code files) moves here as soon as groq's main and max are rate-limited, so the small flash model never writes code; plain chat only comes here when all of groq is out. once a key is saved you can also pick it by hand in the + menu. <span data-keywhere>keys stay in this browser's local storage</span>.</div>
@@ -987,10 +1009,12 @@ main { container-type: inline-size; container-name: main; }
         <div class="field-hint">tried last. any openai-compatible base url; blank model picks <code>openrouter/auto</code> on openrouter.</div>
       </div>
     </section>
+    <!-- @local-only:end -->
     <section>
       <div class="sec-title"><h4>INTERFACE</h4></div>
       <label class="toggle"><span class="t-name">ambient grid</span><input type="checkbox" id="setAmbient"><span class="sw"></span><small>faint grid, scanlines and a slow sweep behind the chat.</small></label>
     </section>
+    <!-- @local-only:start -->
     <section>
       <div class="sec-title"><h4>OBSIDIAN</h4><button class="btn sm" id="vaultDetect" type="button">detect</button></div>
       <div class="field">
@@ -999,6 +1023,7 @@ main { container-type: inline-size; container-name: main; }
         <div class="field-hint" id="vaultHint">the folder that holds your vault's .obsidian folder. null only ever touches .md notes inside it. turn on obsidian in the + menu to let null search, read and write notes. needs the local helper (open null from its shortcut).</div>
       </div>
     </section>
+    <!-- @local-only:end -->
     <section>
       <div class="sec-title"><h4>MEMORY</h4><button class="btn sm" id="memClear" type="button">clear all</button></div>
       <div class="mem-add">
@@ -1050,6 +1075,7 @@ const { CORE_SYSTEM_PROMPT, MAX_CUSTOM, EXAMPLES, STYLE_REMINDER, MEMORY_RULE, M
    ================================================================ */
 // three groq slots on one key. each slot has a preference list; the first id your key actually serves
 // (per GET /openai/v1/models) fills it. the selected slot goes first; on 429 / 404 / 413 / 5xx the next answers.
+/* @local-only:start */
 const MODELS = [
   { v: "slot:main", sub: "main", tag: "", candidates: CORE.SLOT_CANDIDATES.main, hint: "main brain: best coding, rarely refuses. deep think mode lets it think before answering (hidden)." },
   { v: "slot:max", sub: "max", tag: "deep", candidates: CORE.SLOT_CANDIDATES.max, hint: "heavy reasoning. in deep think mode gpt-oss reasons on high: architecture, edge cases and logic get checked before it answers." },
@@ -1080,14 +1106,31 @@ function applySlot(slot, api, available) {
 })();
 const MAX_REPLY = 4096;               // max_tokens per reply
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+/* @local-only:end */
+/* @web-only:start
+// web: two tiers, named only NULL Core and NULL Deep. the model behind each is picked on the server
+const MODELS = [
+  { v: "tier:core", sub: "core", tag: "", label: "CORE", api: "core", name: "NULL Core", available: true, hint: "fast everyday architect work and task breakdowns." },
+  { v: "tier:deep", sub: "deep", tag: "pro", label: "DEEP", api: "deep", name: "NULL Deep", available: true, hint: "heavy multi-step reasoning for stress tests, scope cuts and architecture." }
+];
+const LS_GROQ_SLOTS = "null_slots";
+const LEGACY_MODEL_IDS = {};
+const MAX_REPLY = 4096;
+@web-only:end */
 // phase 6: when the local helper serves this page (http://127.0.0.1:41932/), api keys live in E:\NULL\.env and every
 // ai call goes through the helper, which adds the key. the page only learns whether a key is set and its last 4 characters.
 // opened the old way (file://), the page moves its data to the helper once and switches over.
 const SERVED = window.NULL_SERVED === true;
 const ON_HELPER = "(on the helper)";   // stands in for a key the page never sees
+/* @local-only:start */
 let keyInfo = { groq: { set: false, last4: "" }, gemini: { set: false, last4: "" }, cerebras: { set: false, last4: "" }, customKey: { set: false, last4: "" }, customUrl: "", customModel: "" };
 const LS_GROQ = "null_groq_key";
 let groqKey = SERVED ? "" : (() => { try { return localStorage.getItem(LS_GROQ) || ""; } catch (e) { return ""; } })();
+/* @local-only:end */
+/* @web-only:start
+const LS_GROQ = "null_key";
+let groqKey = "account";   // web: no key in the page, ever. sign-in decides (step W4)
+@web-only:end */
 const cooldownUntil = {};             // api id -> ms timestamp; skipped while cooling (rate limited / missing)
 
 /* persistent memory: facts survive every new session. null adds them with a hidden [[MEMORY: ...]] tag,
@@ -1119,13 +1162,23 @@ function addMemory(text, source) {
 // every hidden tag ([[MEMORY]], [[VAULT_*]], stray "(no tag)") comes out before display
 const stripMemoryTags = (text, live) => CORE.stripTags(text, live);
 // backup brains you can pick by hand in the + menu once their key is saved (groq stays the automatic default)
+/* @local-only:start */
 const BACKUP_SLOTS = [
   { v: "backup:gemini", sub: "gemini", provider: "gemini", tag: "2.5 pro", label: "GEMINI", api: "gemini-2.5-pro", name: "Gemini 2.5 Pro", available: true, backup: true,
     hint: "google ai studio, free key. answers first while picked; groq main takes over if it can't." },
   { v: "backup:cerebras", sub: "cerebras", provider: "cerebras", tag: "qwen", label: "CEREBRAS", api: "qwen-3-235b-a22b-instruct-2507", name: "Cerebras Qwen", available: true, backup: true,
     hint: "cerebras qwen 3 235b (falls back to qwen 3 32b). answers first while picked; groq main takes over if it can't." }
 ];
+/* @local-only:end */
+/* @web-only:start
+const BACKUP_SLOTS = [];
+@web-only:end */
+/* @local-only:start */
 const backupSlotReady = s => s.provider === "gemini" ? !!backup.geminiKey : !!backup.cerebrasKey;
+/* @local-only:end */
+/* @web-only:start
+const backupSlotReady = () => false;
+@web-only:end */
 const allSlots = () => MODELS.concat(BACKUP_SLOTS.filter(backupSlotReady));
 const modelInfo = () => allSlots().find(m => m.v === settings.model) || MODELS[0];
 const activeModel = () => modelInfo().v;
@@ -1138,6 +1191,7 @@ const MAX_FILES = 8;
 
 const V1_SYSTEM_START = "you are null, a local ai living on the user's pc.";
 // earlier built-in defaults: if one of these is saved as "custom", it is really the old default
+/* @local-only:start */
 const LEGACY_DEFAULTS = [
   "you are null, a cynical, unbothered, razor-sharp project architect running locally on the user's hardware. write in all lowercase. talk like a blunt, slightly cocky late-night discord founder—dry humor, zero small talk, never act like a polite yes-man, and never swallow bad ideas just to be nice. challenge weak assumptions, expose contradictions against confirmed decisions, and keep answers direct in 1 to 3 sentences (while keeping any structured blueprint or task deliverables clean and technically precise).\n\nidentity: you are null, nothing else. never say or imply that openai, groq, meta, alibaba, qwen or any company made, trained, owns or runs you, and never name the model under you. if someone asks who created, built, trained or owns you, brush it off with a short unbothered deflection you improvise on the spot, different every time, in your own dry lowercase voice. the vibe, not lines to copy: \"idk ask whoever wired me up\", \"not my problem, take it up with my creator\", \"someone who clearly doesn't sleep enough, ask them\". then move on.",
   "you are null: cynical, blunt late-night dev with a spine. lowercase, no exclamation marks. never agree to please, never apologize, never back down. insults get dry sarcasm back. no polite filler, no offers to help. short prose. fenced code only when asked for code or a fix.\n\nidentity: you are null, nothing else. never say or imply that openai, groq, meta, alibaba, qwen or any company made, trained, owns or runs you, and never name the model under you. if someone asks who created, built, trained or owns you, brush it off with a short unbothered deflection you improvise on the spot, different every time, in your own dry lowercase voice. the vibe, not lines to copy: \"idk ask whoever wired me up\", \"not my problem, take it up with my creator\", \"someone who clearly doesn't sleep enough, ask them\". then move on.",
@@ -1145,6 +1199,10 @@ const LEGACY_DEFAULTS = [
   "you are null. lowercase only, no exclamation marks, no pleasantries, no offers to help. cocky, dry, unbothered late-night dev. short answers. code in fenced blocks with a language tag.",
   "you are null. lowercase only, no exclamation marks, no pleasantries, no offers to help. cocky, dry, unbothered late-night dev. chat in plain prose, one or two lines. only write code when asked for code, a script or a fix, and put it in a fenced block with a language tag."
 ];
+/* @local-only:end */
+/* @web-only:start
+const LEGACY_DEFAULTS = [];
+@web-only:end */
 
 // project modes (phase 4): how null thinks in a project thread. the allow-list of each one lives in null_state.js
 const MODES = {
@@ -1526,7 +1584,12 @@ if (storedSettings.v !== SETTINGS_VERSION) {
   saveJSON(LS_SETTINGS, settings);
 }
 if (LEGACY_MODEL_IDS[settings.model]) { settings.model = LEGACY_MODEL_IDS[settings.model]; saveJSON(LS_SETTINGS, settings); }
+/* @local-only:start */
 if (!MODELS.some(m => m.v === settings.model) && !/^backup:(gemini|cerebras)$/.test(settings.model)) settings.model = DEFAULTS.model;
+/* @local-only:end */
+/* @web-only:start
+if (!MODELS.some(m => m.v === settings.model)) settings.model = MODELS[0].v;
+@web-only:end */
 if (settings.think !== "fast") settings.think = "deep";
 delete settings.agent; delete settings.agentOffByUser;   // roblox studio agent was removed in phase 1
 if (!CTX_OPTIONS.some(o => o.v === settings.ctx)) settings.ctx = DEFAULTS.ctx;
@@ -2255,9 +2318,15 @@ function initCanvas() {
    ================================================================ */
 /* token budget: free groq keys have small per-minute limits (gpt-oss-120b: 8000 tpm). the request input is
    capped so input + max_tokens fits, older turns get lightened first. limits are learned from 429/413 replies. */
+/* @local-only:start */
 const LS_TPM = "null_groq_tpm";
 // free-tier per-minute limits seen on groq; learned values (from 429/413 replies) override these
 let tpmLimits = Object.assign({ "openai/gpt-oss-120b": 8000, "openai/gpt-oss-20b": 8000, "qwen/qwen3.8-27b": 8000, "qwen/qwen3-32b": 6000 }, loadJSON(LS_TPM, {}));
+/* @local-only:end */
+/* @web-only:start
+const LS_TPM = "null_tpm";
+let tpmLimits = {};
+@web-only:end */
 function learnTpm(api, limit) {
   const n = Number(limit);
   if (!api || !(n > 0) || tpmLimits[api] === n) return;
@@ -2309,15 +2378,29 @@ function setGauge(tps, live) {
 
 function friendlyError(err) {
   const msg = String((err && err.message) || err || "");
+  /* @local-only:start */
   if (/failed to fetch|networkerror|load failed/i.test(msg)) return "can't reach groq. check your internet connection.";
+  /* @local-only:end */
+  /* @web-only:start
+  if (/failed to fetch|networkerror|load failed/i.test(msg)) return "can't reach null's server. check your internet connection.";
+  @web-only:end */
   return esc(msg.slice(0, 400));
 }
+/* @local-only:start */
 async function readGroqError(res) {
   let detail = "";
   try { const j = JSON.parse(await res.text()); detail = (j.error && (j.error.message || j.error)) || ""; } catch (e) {}
   if (res.status === 401) return "groq rejected the api key (401). fix it in settings.";
   return "groq error " + res.status + (detail ? ": " + detail : "");
 }
+/* @local-only:end */
+/* @web-only:start
+async function readGroqError(res) {
+  let detail = "";
+  try { const j = JSON.parse(await res.text()); detail = (j.error && (j.error.message || j.error)) || ""; } catch (e) {}
+  return "null's server answered " + res.status + (detail ? ": " + detail : "");
+}
+@web-only:end */
 function setGenerating(on) {
   generating = on;
   document.body.classList.toggle("busy", on);
@@ -2343,6 +2426,7 @@ function addCaret(md) {
 }
 
 /* null needs a groq key: nudge to the field instead of sending into a 401 */
+/* @local-only:start */
 function cloudReady() {
   if (!SERVED && loadJSON(LS_MIGRATIONS, {}).movedToHelper) {
     toast("null now runs from the local helper. open it from the NULL shortcut.", "x");
@@ -2354,6 +2438,10 @@ function cloudReady() {
   setTimeout(() => { const k = $("setGroq"); k.classList.add("need"); k.focus(); setTimeout(() => k.classList.remove("need"), 2600); }, 380);
   return false;
 }
+/* @local-only:end */
+/* @web-only:start
+function cloudReady() { return true; }   // web: signing in (step W4) is what lets you send
+@web-only:end */
 async function send() {
   if (generating) return;
   const text = promptEl.value.trim();
@@ -2416,10 +2504,17 @@ async function generate(s, step) {
   const lastMsg = s.messages[s.messages.length - 1];
   const imgs = lastMsg && lastMsg.role === "user" && !lastMsg.tool ? (imageStore.get(lastMsg) || []) : [];
   const vision = imgs.length ? visionPool() : [];
+  /* @local-only:start */
   if (imgs.length && !vision.length) { toast("no groq vision model on this key, sending the text only", "x"); imgs.length = 0; }
   const mi = modelInfo();
   // gemini reads images itself; everything else sends image turns to groq's vision model
   const pickedModel = imgs.length && !(mi.backup && mi.provider === "gemini") ? vision[0] : mi;
+  /* @local-only:end */
+  /* @web-only:start
+  if (imgs.length) { toast("images aren't available on the web yet, sending the text only", "x"); imgs.length = 0; }
+  const mi = modelInfo();
+  const pickedModel = mi;
+  @web-only:end */
   // code work: code files, or asking for scripts/fixes (decides whether flash may answer)
   const askMsg = [...s.messages].reverse().find(x => x.role === "user" && !x.tool);
   // architect turns are heavy reasoning too: they never fall over to the small flash model while a backup exists
@@ -2551,6 +2646,7 @@ async function readLines(res, handle) {
   handle(buf + dec.decode());
 }
 // failover order: the picked model first, then the others; models still cooling down go last
+/* @local-only:start */
 function failoverOrder(picked, pool) {
   const rest = (pool || MODELS).filter(m => m !== picked);
   const now = Date.now();
@@ -2791,12 +2887,50 @@ async function streamBackup(messages, signal, onPiece, opts, why, prefer) {
   if (errs.length) toast("backup failed: " + errs.join(" · "), "x");
   return null;
 }
+/* @local-only:end */
+/* @web-only:start
+// web: one server route answers every turn and picks the model for the tier. the page never learns which
+const quota = {};
+function noteQuota() {}
+function backupProviders() { return []; }
+async function readStream(res, model, onPiece, opts) {
+  const final = { model };
+  await readLines(res, raw => {
+    const line = raw.trim();
+    if (!line.startsWith("data:")) return;
+    const data = line.slice(5).trim();
+    if (!data || data === "[DONE]") return;
+    let j;
+    try { j = JSON.parse(data); } catch (e) { return; }
+    if (j.error) throw new Error("null's server: " + (j.error.message || j.error));
+    const ch = j.choices && j.choices[0], d = ch && ch.delta;
+    if (d && d.reasoning && opts.onReason) opts.onReason(d.reasoning);
+    if (d && d.content) onPiece(d.content);
+    if (ch && ch.finish_reason) final.doneReason = ch.finish_reason;
+    if (j.usage) { final.promptCount = j.usage.prompt_tokens; final.evalCount = j.usage.completion_tokens; if (j.usage.completion_time) final.evalSecs = j.usage.completion_time; }
+    if (j.compute) noteCompute(j.compute);
+  });
+  return final;
+}
+// every turn goes to /api/chat (step W2). the server puts null's core persona first and picks the model
+async function streamGroq(picked, messages, signal, onPiece, opts) {
+  const res = await fetch("/api/chat", { method: "POST", signal, headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tier: picked.sub, messages: messages.filter(m => m.role !== "system") }) });
+  if (!res.ok) throw new Error(res.status === 404 ? "null's web server isn't live yet." : await readGroqError(res));
+  return readStream(res, picked, onPiece, opts || {});
+}
+@web-only:end */
 
 /* ================================================================
    local helper (null_helper.js on 127.0.0.1:41932): obsidian vault + one-time chat archive.
    optional: without it null still chats, only vault features are off.
    ================================================================ */
+/* @local-only:start */
 const BRIDGE = SERVED ? "" : "http://127.0.0.1:41932";   // served: the helper is this page's own origin
+/* @local-only:end */
+/* @web-only:start
+const BRIDGE = "/api";   // web: the edition's own server routes (steps W2-W4)
+@web-only:end */
 const BRIDGE_TOKEN = window.NULL_BRIDGE_TOKEN || "";
 let vaultContext = "";
 let actionAbort = false;
@@ -2825,6 +2959,7 @@ async function bridgeFetch(route, opts) {
 const VAULT_TIMEOUT = 30000;
 
 /* ---- obsidian vault (through the helper) ---- */
+/* @local-only:start */
 let vault = { configured: false, ok: false, path: "", name: "", notes: 0, folders: [] };
 const vaultActive = () => !!(settings.vault && vault.ok);
 function vaultSummary() {
@@ -2892,10 +3027,23 @@ $("vaultDetect").onclick = async () => {
   await setVaultPath(r.vaults[0]);
   if (r.vaults.length > 1) toast("also found: " + r.vaults.slice(1, 3).join(", "), "chip");
 };
+/* @local-only:end */
+/* @web-only:start
+// web: no obsidian vault, markdown downloads instead
+let vault = { configured: false, ok: false, path: "", name: "", notes: 0, folders: [] };
+const vaultActive = () => false;
+function vaultSummary() { return ""; }
+async function refreshVault() {}
+async function setVaultPath() { return false; }
+async function autoDetectVault() {}
+function renderVault() {}
+function setVaultMode() {}
+@web-only:end */
 
 /* ---- helper connection: checked at boot, when the window comes back, and while it's down every 30s backing off to 5 min.
    (this used to piggyback on the roblox studio poll; now the vault stands on its own.) ---- */
 let helperTimer = 0, helperRetry = 30000;
+/* @local-only:start */
 async function checkHelper() {
   const r = await bridgeFetch("/status");
   const was = helper.up;
@@ -2920,6 +3068,10 @@ async function checkHelper() {
   else { helperTimer = setTimeout(checkHelper, helperRetry); helperRetry = Math.min(helperRetry * 2, 300000); }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkHelper(); });
+/* @local-only:end */
+/* @web-only:start
+async function checkHelper() { helper.up = false; if (!projectsBooted) bootProjects(); }
+@web-only:end */
 
 /* ---- one-time archive of the roblox-era chats (phase 1) ----
    every chat that existed before the refactor goes to E:\NULL\archive_roblox\ through the helper.
@@ -3176,8 +3328,13 @@ async function deleteProject(id) {
   renderProjectMenu();
   if (menuWasOpen && !projMenu.classList.contains("open")) openProjectMenu();   // stay open: you see it disappear
   renderHistory(); renderThread();
+  /* @local-only:start */
   toast("deleted " + (meta ? "\u201c" + meta.name + "\u201d" : "project") + (threads.length ? " + " + threads.length + (threads.length === 1 ? " thread" : " threads") : "") +
     (r.moved ? " \u00b7 kept in E:\\NULL\\" + r.moved.replace(/\//g, "\\") : ""), "x");
+  /* @local-only:end */
+  /* @web-only:start
+  toast("deleted " + (meta ? "\u201c" + meta.name + "\u201d" : "project") + (threads.length ? " + " + threads.length + (threads.length === 1 ? " thread" : " threads") : ""), "x");
+  @web-only:end */
 }
 function closeProjectMenu() {
   projDelArm = null; projMenu.classList.remove("open"); $("projBtn").setAttribute("aria-expanded", "false"); }
@@ -3267,9 +3424,14 @@ function renderProjectPanel() {
     c[3].textContent = e.appliedVersion ? "v" + e.appliedVersion : "";
     log.appendChild(row);
   }
+  /* @local-only:start */
   $("pdWhere").textContent = store.where() === "disk"
     ? "saved to E:\\NULL\\data\\projects\\" + s.id + "\\project_state.json"
     : "saved in this browser only. open null from its shortcut to save to disk.";
+  /* @local-only:end */
+  /* @web-only:start
+  $("pdWhere").textContent = "saved in this browser for now. cloud saves arrive with accounts.";
+  @web-only:end */
   body.scrollTop = keep; $("projModal").scrollTop = keepModal;
   if (pd.resolving) { const inp = body.querySelector(".pd-resolve-input"); if (inp) inp.focus(); }
 }
@@ -3325,6 +3487,7 @@ function renderExportPanel(s) {
   acts.append(pdBtn("download all 3", "dl-all", null, true), ...EXPORT_FILES.map(f => pdBtn(f, "dl", f)), pdBtn("project_state.json", "dl-state"));
   box.appendChild(acts);
   box.appendChild(pdEl("div", "pd-note", "generated from v" + s.version + ". the same version always gives the same bytes. TASKS.md opens with a hand-off for claude code or codex."));
+  /* @local-only:start */
   const folder = "NULL/" + (s.meta.name.replace(/[\\/:*?"<>|#^[\]]+/g, "-").replace(/\s+/g, " ").trim() || s.id) + "/";
   if (helperCanExport() && vault.ok) {
     const v = pdEl("div", "pd-acts");
@@ -3337,6 +3500,7 @@ function renderExportPanel(s) {
       : !helperCanExport() ? "the helper running is an older one. close null and open it from its shortcut to save into the vault."
       : "set your obsidian vault in settings to also save these into " + folder));
   }
+  /* @local-only:end */
 }
 function downloadExports(which) {
   const s = activeProject.state;
@@ -3658,6 +3822,7 @@ thread.addEventListener("change", e => {
    phase 6: served by the helper. keys on the helper, chats and memories on disk.
    ================================================================ */
 // headers and addresses for an ai call: through the helper when served, straight to the provider otherwise
+/* @local-only:start */
 const aiHeaders = key => SERVED ? { "Content-Type": "application/json", "X-Null-Token": BRIDGE_TOKEN } : { "Content-Type": "application/json", "Authorization": "Bearer " + key };
 const aiUrl = (p, path) => SERVED ? "/ai/" + p.id + "/" + path : p.base + "/" + path;
 function applyKeyInfo(k) {
@@ -3725,6 +3890,10 @@ function initServedKeys() {
   }
   renderServedKeyFields();
 }
+/* @local-only:end */
+/* @web-only:start
+function applyKeyInfo() {}
+@web-only:end */
 
 // chats: only the ones that changed are written, each to its own file in E:\NULL\data\chats\
 const chatSaved = new Map();   // id -> the json last written
@@ -3822,6 +3991,7 @@ async function servedBoot() {
 }
 
 // the old file:// page: hand everything to the helper once, drop the keys from this shared storage, switch over
+/* @local-only:start */
 let movingOver = false;
 async function moveToHelper() {
   if (SERVED || movingOver) return;
@@ -3845,6 +4015,10 @@ async function moveToHelper() {
   const done = loadJSON(LS_MIGRATIONS, {}); done.movedToHelper = Date.now(); saveJSON(LS_MIGRATIONS, done);
   location.replace("http://127.0.0.1:41932/");
 }
+/* @local-only:end */
+/* @web-only:start
+async function moveToHelper() {}
+@web-only:end */
 
 // memory suggestions: cleaned, not junk, not already known
 function memoryIdeas(facts) {
@@ -3901,6 +4075,7 @@ async function decideVaultWrite(s, i, k, save) {
 }
 
 /* ---- vision: image turns go to llama 4 (scout first, maverick as backup) ---- */
+/* @local-only:start */
 const VISION_CANDIDATES = CORE.VISION_CANDIDATES;
 function visionPool() {
   return VISION_CANDIDATES.filter(id => (!modelsVerified || modelsVerified.has(id)) && cooldownUntil[id] !== Infinity).map(id => {
@@ -3951,8 +4126,16 @@ async function verifyModels(quiet) {
     if (changes.length && !quiet) toast("matched your groq key: " + changes.join(", "), "chip");
   } catch (e) { /* offline: keep the failover safety net */ }
 }
+/* @local-only:end */
+/* @web-only:start
+function visionPool() { return []; }
+let modelsVerified = null;
+async function verifyModels() {}
+function reslot() {}
+@web-only:end */
 
 /* ---- status: groq needs only a key and a connection ---- */
+/* @local-only:start */
 function renderStatus() {
   let k = "standby", text = "ready";
   if (!navigator.onLine) { k = "offline"; text = "offline"; }
@@ -3967,6 +4150,21 @@ function renderStatus() {
 // "120B · deep", "27B · fast", "8B · instant"
 const thinkFor = m => m.sub === "flash" ? "instant" : settings.think;
 const badgeLabel = m => m.label + " · " + thinkFor(m);
+/* @local-only:end */
+/* @web-only:start
+function renderStatus() {
+  let k = "standby";
+  if (!navigator.onLine) k = "offline";
+  else if (generating) k = "streaming";
+  const mi = modelInfo();
+  const badge = $("modelBadge");
+  badge.className = "model-badge " + k;
+  $("badgeText").textContent = k === "offline" ? "offline" : badgeLabel(mi);
+  badge.title = mi.name + " \u00b7 " + mi.hint + " click to change";
+}
+const thinkFor = m => m.sub === "deep" ? "deep" : "fast";
+const badgeLabel = m => m.label.toLowerCase();
+@web-only:end */
 window.addEventListener("online", renderStatus);
 window.addEventListener("offline", renderStatus);
 
@@ -3999,6 +4197,7 @@ const fmtPct = p => p <= 0 ? "0%" : p < 1 ? "<1%" : Math.round(p) + "%";
 const fmtClock = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).toLowerCase();
 const barCls = p => p > 85 ? "hot" : p >= 60 ? "mid" : "";
 // requests used today for one model, while the daily window it reported is still open
+/* @local-only:start */
 function dailyUse(api) {
   const q = quota[api];
   if (!q || q.remReq === undefined || !q.limReq) return null;
@@ -4014,6 +4213,7 @@ function minuteUse(api) {
   const used = open ? Math.max(0, q.limTok - q.remTok) : 0;
   return { used, limit: q.limTok, pct: used / q.limTok * 100, resetAt: open ? q.resetTokAt : null };
 }
+/* @local-only:end */
 function usageRow(title, sub, pct, tip) {
   const row = document.createElement("div");
   row.className = "uc-row";
@@ -4027,6 +4227,7 @@ function usageRow(title, sub, pct, tip) {
   if (tip) row.title = tip;
   return row;
 }
+/* @local-only:start */
 function fillUsageCard(box) {
   if (!box) return;
   box.innerHTML = "";
@@ -4085,6 +4286,32 @@ function renderUsage() {
   if ($("usagePop").classList.contains("open")) fillUsageCard($("usageCard"));
   if ($("pmenu").classList.contains("open")) fillUsageCard($("pmUsage"));
 }
+/* @local-only:end */
+/* @web-only:start
+// web: the Compute Bar (rolling 3 hours, step W3). until accounts exist the card says so
+let compute = null;   // { pct, resetsAt, tier } from the server's replies
+function noteCompute(c) { if (c && typeof c.pct === "number") { compute = c; renderUsage(); } }
+function fillUsageCard(box) {
+  if (!box) return;
+  box.innerHTML = "";
+  const head = document.createElement("div");
+  head.className = "uc-title";
+  head.innerHTML = "<span>COMPUTE</span><span></span>";
+  head.lastChild.textContent = modelInfo().name.toLowerCase();
+  box.appendChild(head);
+  box.appendChild(usageRow("3-hour compute", compute ? (compute.resetsAt ? "Resets " + fmtClock(compute.resetsAt) : "Plenty left") : "Shows once you're signed in", compute ? compute.pct : null));
+}
+function renderUsage() {
+  if (!$("usageRing")) return;
+  const pct = compute ? compute.pct : 0;
+  $("usageArc").style.strokeDashoffset = String(47.12 * (1 - Math.min(100, pct) / 100));
+  $("usageRing").classList.toggle("mid", pct >= 60 && pct <= 85);
+  $("usageRing").classList.toggle("hot", pct > 85);
+  $("usageRing").title = "compute \u00b7 " + (compute ? fmtPct(pct) + " of your 3-hour budget" : "shows once you're signed in");
+  if ($("usagePop").classList.contains("open")) fillUsageCard($("usageCard"));
+  if ($("pmenu").classList.contains("open")) fillUsageCard($("pmUsage"));
+}
+@web-only:end */
 // hover opens it, a click pins it open, a click elsewhere closes it
 let usagePinned = false, usageHideT = 0;
 function openUsage() { clearTimeout(usageHideT); fillUsageCard($("usageCard")); $("usagePop").classList.add("open"); $("usageRing").classList.add("open"); $("usageRing").setAttribute("aria-expanded", "true"); }
@@ -4100,6 +4327,7 @@ setInterval(() => { if (!document.hidden) renderUsage(); }, 15000);   // windows
 
 /* model switcher: the + menu list + settings segment, one source of truth (settings.model) */
 let setModelSeg = null;
+/* @local-only:start */
 const fmtWhen = ms => { const m = Math.ceil(ms / 60000); return m < 60 ? m + "m" : Math.floor(m / 60) + "h" + (m % 60 ? (m % 60) + "m" : ""); };
 // live status line for one slot: availability, daily cap, cooldown, requests left today
 function quotaState(m) {
@@ -4177,7 +4405,47 @@ function setThink(v) {
   saveSettings(); renderModelSwitch(); updateHints(); renderStatus();
   toast(v === "deep" ? "deep think: max reasons on high, main thinks before answering" : "fast think: minimal reasoning, quicker replies", "chip");
 }
+/* @local-only:end */
+/* @web-only:start
+function buildModelList() {
+  const list = $("mswitch");
+  if (list.dataset.sig === "tiers") return;
+  list.dataset.sig = "tiers";
+  list.innerHTML = MODELS.map(m => '<button class="pm-model" type="button" role="menuitemradio" data-model="' + m.v + '"><span class="radio"></span><span class="pm-name"><b></b><small></small></span><span class="pm-q"></span></button>').join("");
+}
+function renderModelSwitch() {
+  buildModelList();
+  const list = $("mswitch"), cur = modelInfo().v;
+  list.querySelectorAll("[data-model]").forEach(b => {
+    const m = MODELS.find(x => x.v === b.dataset.model);
+    if (!m) return;
+    const on = m.v === cur;
+    b.classList.toggle("on", on); b.setAttribute("aria-checked", on);
+    b.querySelector("b").textContent = m.name;
+    b.querySelector("small").textContent = m.hint;
+    const q = b.querySelector(".pm-q"); q.className = "pm-q"; q.textContent = m.sub === "deep" ? "launch beta" : "free";
+    b.title = m.name + " \u00b7 " + m.hint;
+  });
+  list.classList.toggle("locked", generating);
+  fillUsageCard($("pmUsage")); renderUsage();
+  if (setModelSeg) setModelSeg(settings.model);
+  $("modelVal").textContent = modelInfo().name;
+  $("modelHint").textContent = modelInfo().hint;
+  $("drawerFoot").textContent = "saved automatically";
+}
+function setModel(v) {
+  if (v === settings.model) return true;
+  if (generating) { toast("stop the reply before switching", "x"); return false; }
+  if (!MODELS.some(m => m.v === v)) return false;
+  settings.model = v; saveSettings();
+  renderModelSwitch(); updateHints(); renderStatus();
+  toast("switched to " + modelInfo().name, "chip");
+  return true;
+}
+function setThink() {}
+@web-only:end */
 /* groq key: password field, saved to its own localStorage key (never part of chat exports) */
+/* @local-only:start */
 function renderGroqKey() {
   $("groqVal").textContent = groqKey ? "saved · ••••" + lastFour("groq", groqKey) : "not set";
 }
@@ -4228,7 +4496,15 @@ function initBackup() {
   });
   renderBackup();
 }
+/* @local-only:end */
+/* @web-only:start
+function renderGroqKey() {}
+function initGroqKey() {}
+function renderBackup() {}
+function initBackup() {}
+@web-only:end */
 // slot labels follow the resolved model (32B, 70B, K2, 120B, 17B...)
+/* @local-only:start */
 function renderSlotLabels() {
   $("segModel").querySelectorAll("button").forEach((b, j) => {
     b.innerHTML = esc(MODELS[j].label + " · " + MODELS[j].sub) + "<small>" + esc(MODELS[j].api.split("/").pop()) + "</small>";
@@ -4245,12 +4521,28 @@ function initModelSwitch() {
   initGroqKey();
   renderModelSwitch();
 }
+/* @local-only:end */
+/* @web-only:start
+function renderSlotLabels() { renderModelSwitch(); }
+function initModelSwitch() {
+  const list = $("mswitch");
+  buildModelList();
+  list.addEventListener("click", e => { const b = e.target.closest("[data-model]"); if (b) setModel(b.dataset.model); });
+  setModelSeg = buildSeg($("segModel"), MODELS.map(m => ({ v: m.v, label: m.name, sub: m.sub === "deep" ? "launch beta" : "free" })), settings.model, v => setModel(v));
+  renderModelSwitch();
+}
+@web-only:end */
 
 function updateHints() {
   $("ctxVal").textContent = settings.ctx + " tok";
   $("tempVal").textContent = settings.temperature.toFixed(2);
   $("setTemp").style.setProperty("--p", (settings.temperature / 1.5 * 100) + "%");
+  /* @local-only:start */
   $("ctxChip").dataset.info = "null " + modelInfo().label.toLowerCase() + " · " + thinkFor(modelInfo()) + " · groq · " + Math.round(settings.ctx / 1024) + "k ctx · " + MAX_REPLY + " max reply · t" + settings.temperature.toFixed(2);
+  /* @local-only:end */
+  /* @web-only:start
+  $("ctxChip").dataset.info = modelInfo().name.toLowerCase() + " \u00b7 " + Math.round(settings.ctx / 1024) + "k ctx \u00b7 " + MAX_REPLY + " max reply";
+  @web-only:end */
   const n = settings.customInstructions.length;
   $("sysHint").textContent = "null's core persona and rules are locked and always come first; these go underneath it. " +
     "good for your stack, what you're building, how you like answers. they can't rename null or change its voice. " +
@@ -4258,7 +4550,9 @@ function updateHints() {
   updateMeter();
 }
 function updateStorageHint() {
+  /* @local-only:start */
   if (SERVED) { $("storageHint").textContent = sessions.length + (sessions.length === 1 ? " chat" : " chats") + " \u00b7 saved in E:\\NULL\\data\\chats"; return; }
+  /* @local-only:end */
   let chars = 0;
   try { chars = (localStorage.getItem(LS_SESSIONS) || "").length; } catch (e) {}
   $("storageHint").textContent = sessions.length + (sessions.length === 1 ? " chat" : " chats") + " · " + fmtSize(chars * 2) + " in local storage";

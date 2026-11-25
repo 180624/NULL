@@ -1,10 +1,36 @@
 # NULL — Public Web Edition plan
 
-**Status:** plan only, nothing built yet (2026-11-25).
+**Status:** W1 built 2026-11-25 (the web build and leak test); W2 onward planned.
 
 **Ground rule:** the local `NULL.exe` setup stays exactly as it is. The web edition is a second build target (`web/`) made from the same engine files. It never reads `E:\NULL\data\` or `.env`, and never changes them.
 
 ---
+
+## W1 as built
+
+- **Fences.** `NULL.html` has 37 fences and `null_core.js` has 4. A local-only part is wrapped in `/* @local-only:start */ … /* @local-only:end */` (or `<!-- -->` in markup). Its web replacement sits right after it inside a comment, `/* @web-only:start … @web-only:end */`, so the local app never runs it.
+  - Only whole lines were inserted. With the markers removed, both files are byte-identical to the version before W1, so `NULL.exe` runs exactly the same code.
+- **`node web/build.js`** (`npm run build:web`) → `web/dist/`:
+  - copies only the allow-listed files
+  - removes local-only parts and switches on web-only parts
+  - drops whole-line comments
+  - renames the few identifiers that named a provider
+  - loads `null_core.client.js` in place of the local core; that file has an empty `CORE_SYSTEM_PROMPT`, no persona examples and no model lists
+  - `web/dist/` is git-ignored
+- **What the web page has:**
+  - **Model choice:** the two tiers NULL Core and NULL Deep, in the + menu, the badge and settings.
+  - **Usage:** a COMPUTE card that says "shows once you're signed in" (W3 fills it).
+  - **Settings:** no key, backup-provider or vault sections.
+  - **Saving:** projects and chats are saved in the browser.
+  - **Sending:** goes to `/api/chat` and says "null's web server isn't live yet" until W2.
+- **`tests/web.test.js`** builds into a temp folder and checks:
+  - the exact file list
+  - no provider or model name, key pattern, local path, port, `.env` or archive mention in any shipped text file
+  - no core-persona text or persona examples
+  - no local-only settings
+  - every script compiles, and the client core works
+  - the fences are balanced
+  - the local core still has everything `NULL.exe` needs
 
 ## 1. What the codebase gives us
 
@@ -23,7 +49,7 @@
 
 The build copies an **allow-list** into `web/dist/`, not "everything minus a block-list". So a file nobody thought of can't leak.
 
-- **Ships:** the built `index.html`, `null_state.js`, a trimmed `null_core.client.js`, `null_store.js`, `icons/`, `null.webmanifest`, `sample_project.json`, `terms.html`, `privacy.html`. That's all.
+- **Ships:** the built `index.html`, `null_core.client.js`, `null_state.js`, `null_store.js` (all three with whole-line comments removed), `icons/`, `null_v2.ico`, `logo.png`, `null.webmanifest`. From W5 on, also `sample_project.json`, `terms.html` and `privacy.html`. That's all (the list lives in `web/build.js`).
 - **Never ships:**
   - `data/`, `archive_roblox/`, `.env`, `shortcut-backup/`
   - `bridge_token.*`, `bridge_config.json`, `null_helper.*`
@@ -111,6 +137,38 @@ The build copies an **allow-list** into `web/dist/`, not "everything minus a blo
 
 ---
 
+## 5b. Tiers: NULL Core and NULL Deep
+
+These two names are all the UI ever shows. The model behind each tier is chosen on the server; no vendor or model name reaches a page, a response or an error message.
+
+| | **NULL Core** · free, permanent | **NULL Deep** · NULL Pro, $5/month |
+|---|---|---|
+| **For** | Fast everyday architect work and task breakdowns | Heavy multi-step reasoning: stress tests, scope cuts, architecture |
+| **Model (server only)** | The fast main model (env `MODEL_CORE`) | A 120B-class model, or the 235B class for the heaviest turns (env `MODEL_DEEP`, `MODEL_DEEP_MAX`) |
+| **3-hour Compute Bar** | The base budget (§5) | **5× the base budget** |
+| **Saved projects** | Limited (proposed: 3; your call, §8) | Unlimited |
+| **At 100% of the bar** | Continues on the lightweight model | Continues on the NULL Core model, then the lightweight model |
+
+**Launch Beta.** For the first 14 days after launch, NULL Deep is unlocked for every account at no cost.
+- `BETA_START` and `BETA_DAYS = 14` live in the server env, so the window can't be changed from a page.
+- The card says "NULL Deep · free during the launch beta · ends <date>".
+
+**How the server enforces it:**
+- **Plan stored:** `profiles.plan` is `core` or `deep`, plus `plan_until`, set only by the billing webhook. It's never writable by the user; row-level security allows reads only.
+- **Effective tier, per request:** `deep` if the beta is running or `plan_until` is in the future, otherwise `core`. `/api/chat` and `reserve_compute` both use it, so the budget (1× or 5×) and the model always match the plan.
+- **Mode pick:** the user's "deep / fast" toggle becomes **NULL Deep / NULL Core**. A Core user who picks Deep sees what it is, plus "unlock with NULL Pro"; the request still runs on Core.
+- **Project limit:** checked on create (`/api/projects`), not hidden in the UI.
+
+**When the beta ends,** accounts without Pro drop to NULL Core. Nothing is deleted:
+- projects over the Core limit stay readable and exportable, but can't be edited until one is removed or the user upgrades
+- an email and an in-app note go out 3 days before the end
+
+**Billing** comes after the beta works (step W7). Use a merchant-of-record service (Lemon Squeezy, or Paddle; Stripe if you'd rather handle sales tax yourself): checkout page → webhook → `profiles.plan`. Card details never touch NULL's servers.
+
+**One legal point:** the sign-up gate is 13+, but most payment providers require the buyer to be 18 or older, or to have a guardian's consent. The Pro checkout should carry its own 18+ confirmation (§8).
+
+---
+
 ## 6. Sign up / sign in (13+) and first run
 
 **The gate** is one monochrome screen in NULL's style: `NULL` wordmark, email and password (Supabase Auth), "sign in / create account".
@@ -129,12 +187,13 @@ The build copies an **allow-list** into `web/dist/`, not "everything minus a blo
 
 | Step | Work | Done when |
 |---|---|---|
-| **W1** | Fence local-only code in `NULL.html`; `web/build.js` with the allow-list; build test for leaks | `web/dist/` builds; the leak test passes; the local app is unchanged (all local tests pass) |
+| **W1** ✅ | Fence local-only code in `NULL.html`; `web/build.js` with the allow-list; build test for leaks | `web/dist/` builds; the leak test passes; the local app is unchanged (all local tests pass) |
 | **W2** | `/api/chat` with server-side prompt assembly, streaming, a mock provider for tests | A test proves the client can't place text before the core; no provider or model names reach the client |
 | **W3** | Compute Bar: `compute_events`, `reserve_compute`, fallback tier, spend cap, the ring and card | Window math tested (rolling expiry, resets-in, 100% falls back, global cap pauses) |
 | **W4** | Supabase Auth, 13+ gate, tables + RLS, `null_store` `api` backend, profile with Custom Instructions | Two test users can't see each other's data; saves keep the 409 guard |
 | **W5** | `sample_project.json` + onboarding button; terms and privacy pages | A new account reaches a populated project in one click |
-| **W6** | Deploy to Cloudflare Pages + Supabase; secrets in the dashboard, never in git; abuse limits; error pages | A public URL works from a clean browser; the leak test runs on the deployed files |
+| **W6** | Deploy to Cloudflare Pages + Supabase; secrets in the dashboard, never in git; abuse limits; error pages; the NULL Core / NULL Deep tiers with the 14-day Launch Beta (§5b) | A public URL works from a clean browser; the leak test runs on the deployed files; the beta window and the tier budgets are tested |
+| **W7** | NULL Pro billing: merchant-of-record checkout, webhook to `profiles.plan`, 18+ purchase confirmation, end-of-beta notices | A test purchase unlocks NULL Deep; a cancelled one returns to NULL Core without losing data |
 
 ---
 
@@ -147,4 +206,5 @@ The build copies an **allow-list** into `web/dist/`, not "everything minus a blo
    - free provider tier at launch, or paid
 3. **Sign-in:** email + password only, or also Google/GitHub sign-in through Supabase.
 4. **Age gate:** date of birth or a checkbox for 13+. Date of birth is stricter but means storing one more personal detail.
-5. **Name and domain** for the public site. Whether the Obsidian export becomes a ".zip of Markdown" download on the web.
+5. **Tiers:** the NULL Core project limit (proposed 3); whether NULL Deep's 5× budget also gets its own daily ceiling; the billing service (Lemon Squeezy, Paddle or Stripe); the Pro checkout's 18+ confirmation.
+6. **Name and domain** for the public site. Whether the Obsidian export becomes a ".zip of Markdown" download on the web.

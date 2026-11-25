@@ -32,3 +32,4 @@ out/
 *.asar
 npm-debug.log*
 shortcut-backup/
+web/dist/
