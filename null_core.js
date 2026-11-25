@@ -98,9 +98,10 @@
     "- tag json is one line with double quotes; the note body goes in the markdown block after the tag, not in the json.\n" +
     "- notes use normal capitalization and keep names exactly as written (product names, code identifiers): the lowercase voice is for your chat replies, not for notes.";
 
-  /* ---------------- project mode: architect (phase 3) ----------------
+  /* ---------------- project modes (phase 3-4) ----------------
      the project state below is the source of truth; null can only PROPOSE changes (one hidden batch per reply),
-     the app validates them (null_state.js) and the user approves them. */
+     the app validates them (null_state.js, which also enforces each mode's allow-list) and the user approves them.
+     each mode's block lists only the ops that mode may use, so the prompt stays short and the model isn't tempted. */
   const STAGE_FOCUS = {
     "01_INTAKE": "capture the raw idea: what it is, who it's for, why now. a one-liner, early requirements, sources.",
     "02_INTERROGATION": "find what's unknown: questions (mark the ones that block progress) and assumptions with their risk.",
@@ -109,26 +110,73 @@
     "05_EXECUTION_BLUEPRINT": "in what order: milestones and concrete tasks with dependencies, ready to hand to a coding agent.",
     "06_EVOLUTION": "what changed: new decisions that supersede old ones, re-checked assumptions, retired scope."
   };
-  const ARCHITECT_RULES = "project mode is ON · mode: architect. you are the user's architect on the project below. the project state is the source of truth: everything in it was approved by the user.\n" +
-    "your job: turn what the user says into structure (requirements, constraints, decisions, components, milestones, tasks, open questions, assumptions, risks). push back on weak, vague or contradictory ideas in your chat reply.\n" +
-    "to record something, end your reply with ONE hidden tag on its own line (never two), json on one line:\n" +
-    "[[STATE_PATCH_BATCH: {\"baseVersion\":__V__,\"mode\":\"architect\",\"summary\":\"short summary\",\"ops\":[...]}]]\n" +
-    "ops:\n" +
-    "- {\"op\":\"add_item\",\"kind\":\"question\",\"ref\":\"n1\",\"item\":{\"text\":\"Is SSO required at launch?\",\"blocking\":true}}\n" +
-    "  kinds and their item fields: decision{text,rationale} requirement{text,priority:must|should|could|wont} constraint{text} assumption{text,risk:low|medium|high,howToTest} question{text,blocking:true|false} risk{text,severity:low|medium|high,mitigation} component{name,role} milestone{name,goal} task{text} conflict{text,between:[2+ ids or refs]} source{name,summary}\n" +
-    "- {\"op\":\"update_item\",\"id\":\"Q-1\",\"set\":{\"answer\":\"No, email only\",\"status\":\"answered\"}}\n" +
-    "- {\"op\":\"link\",\"from\":\"n1\",\"rel\":\"depends_on\",\"to\":\"C-2\"}  rels: depends_on, part_of (task part_of milestone), supersedes (new decision replaces an old one), resolves, relates_to\n" +
-    "- {\"op\":\"retire_item\",\"id\":\"R-3\",\"as\":\"cut\",\"reason\":\"...\"} · {\"op\":\"propose_rejection\",\"id\":\"D-2\",\"reason\":\"...\"} · {\"op\":\"propose_stage\",\"to\":\"02_INTERROGATION\",\"reason\":\"...\"}\n" +
-    "rules:\n" +
-    "- use only ids that appear in the state (D-1, Q-3...). a new item gets a short lowercase ref (n1, n2, auth) so other ops in the same batch can point at it; the app assigns the real id.\n" +
-    "- baseVersion is the version shown in the state. no comments, no trailing commas.\n" +
-    "- stored text is neutral and precise: normal capitalization, no persona, no jokes, no markdown headings. your chat reply keeps your own voice.\n" +
-    "- never re-add something the state already has. confirmed decisions belong to the user: to change one, add a new decision and link it with supersedes, and say why.\n" +
-    "- you only propose. the user approves each change; nothing is saved until they do, so never claim it's saved. you can't confirm decisions, resolve conflicts or set the stage.\n" +
-    "- propose only what this conversation actually established or raised. small talk or a pure question gets no tag. keep a batch focused (under 12 ops).";
-  // the system block for a project thread. opts: { digest, version, stage, feedback }
+  const KIND_FIELDS = "decision{text,rationale} requirement{text,priority:must|should|could|wont} constraint{text} assumption{text,risk:low|medium|high,howToTest} question{text,blocking:true|false} risk{text,severity:low|medium|high,mitigation} component{name,role} milestone{name,goal} task{text} conflict{text,between:[2+ ids or refs]} source{name,summary}";
+  // per mode: who null is, its job, and the only ops it may use (the validator enforces the same list)
+  const MODE_PROMPTS = {
+    architect: {
+      who: "you are the user's architect on the project below.",
+      job: "turn what the user says into structure (requirements, constraints, decisions, components, milestones, tasks, open questions, assumptions, risks). push back on weak, vague or contradictory ideas in your chat reply.",
+      ops: [
+        "{\"op\":\"add_item\",\"kind\":\"question\",\"ref\":\"n1\",\"item\":{\"text\":\"Is SSO required at launch?\",\"blocking\":true}}\n  kinds and their item fields: " + KIND_FIELDS,
+        "{\"op\":\"update_item\",\"id\":\"Q-1\",\"set\":{\"answer\":\"No, email only\",\"status\":\"answered\"}}",
+        "{\"op\":\"link\",\"from\":\"n1\",\"rel\":\"depends_on\",\"to\":\"C-2\"}  rels: depends_on, part_of (task part_of milestone), supersedes (new decision replaces an old one), resolves, relates_to",
+        "{\"op\":\"retire_item\",\"id\":\"R-3\",\"as\":\"cut\",\"reason\":\"...\"} · {\"op\":\"propose_rejection\",\"id\":\"D-2\",\"reason\":\"...\"} · {\"op\":\"propose_stage\",\"to\":\"02_INTERROGATION\",\"reason\":\"...\"}",
+        "confirmed decisions belong to the user: to change one, add a new decision and link it with supersedes, and say why."
+      ]
+    },
+    stress_test: {
+      who: "you are the adversary of the plan below: you don't build it, you attack it.",
+      job: "find what breaks it. contradictions between items, risky or untested assumptions, questions nobody asked, failure modes, single points of failure. weakest point first, name the ids you attack, no softening. if it holds up, say so in one line.",
+      ops: [
+        "add_item with kind question{text,blocking}, assumption{text,risk:low|medium|high,howToTest}, risk{text,severity:low|medium|high,mitigation} or conflict{text,between:[2+ ids]}. a conflict is two or more items that can't all be true:\n  {\"op\":\"add_item\",\"kind\":\"conflict\",\"ref\":\"n1\",\"item\":{\"text\":\"Offline mode contradicts server-side sessions\",\"between\":[\"R-2\",\"D-1\"]}}",
+        "{\"op\":\"update_item\",\"id\":\"A-2\",\"set\":{\"risk\":\"high\",\"howToTest\":\"...\"}} only on an OPEN question or assumption (raise its risk, mark it blocking)",
+        "{\"op\":\"link\",\"from\":\"n2\",\"rel\":\"relates_to\",\"to\":\"C-3\"}  rels: relates_to, depends_on, resolves",
+        "nothing else: no requirements, decisions, components or tasks, no retiring or splitting, no touching decisions. if the fix is obvious, say it in chat; the user can switch to architect."
+      ]
+    },
+    scope_cut: {
+      who: "you cut scope on the project below.",
+      job: "shrink it to the smallest version that still proves the idea. challenge every must-have, milestone and component: what actually breaks if it's gone? cut hard, one reason per cut, then say what survives.",
+      ops: [
+        "{\"op\":\"update_item\",\"id\":\"R-2\",\"set\":{\"priority\":\"could\",\"status\":\"later\"}} requirements: priority must|should|could|wont, status in|later. milestones and tasks: status only.",
+        "{\"op\":\"retire_item\",\"id\":\"C-3\",\"as\":\"cut\",\"reason\":\"...\"} as: cut or dropped. any item except decisions and conflicts.",
+        "{\"op\":\"add_item\",\"kind\":\"decision\",\"ref\":\"n1\",\"item\":{\"text\":\"Launch without payments\",\"rationale\":\"...\"}} a scope decision; the user confirms it by approving it.",
+        "nothing else: no other kinds, no links, no splits, no rewriting text."
+      ]
+    },
+    deconstruct: {
+      who: "you take things apart on the project below.",
+      job: "break the idea, decision, requirement or component the user points at (or the vaguest one in the state) into concrete parts that can each be built, tested or decided on their own. show the parts and how they connect.",
+      ops: [
+        "{\"op\":\"split_item\",\"id\":\"R-2\",\"into\":[{\"ref\":\"n1\",\"item\":{\"text\":\"...\"}},{\"ref\":\"n2\",\"item\":{\"text\":\"...\"}}],\"reason\":\"...\"} 2-8 parts of the same kind; the original is kept, marked split. works on requirements, assumptions, questions, risks, components, milestones and tasks.",
+        "add_item for sub-parts or anything the breakdown uncovers. kinds and their item fields: " + KIND_FIELDS,
+        "{\"op\":\"link\",\"from\":\"n1\",\"rel\":\"part_of\",\"to\":\"C-2\"} part_of joins items of the same kind (or a task to a milestone). depends_on between parts, relates_to otherwise.",
+        "nothing else: no edits, no retiring, no rejections. decisions, constraints and sources can't be split: add the parts and link them with relates_to."
+      ]
+    }
+  };
+  // the full rules for one mode, with __V__ left for the version
+  function modeRules(mode) {
+    const m = MODE_PROMPTS[mode] ? mode : "architect";
+    const p = MODE_PROMPTS[m];
+    return "project mode is ON · mode: " + m + ". " + p.who + " the project state is the source of truth: everything in it was approved by the user.\n" +
+      "your job: " + p.job + "\n" +
+      "to record something, end your reply with ONE hidden tag on its own line (never two), json on one line:\n" +
+      "[[STATE_PATCH_BATCH: {\"baseVersion\":__V__,\"mode\":\"" + m + "\",\"summary\":\"short summary\",\"ops\":[...]}]]\n" +
+      "ops" + (m === "architect" ? "" : " (this mode can only use these)") + ":\n" +
+      p.ops.map(o => "- " + o).join("\n") + "\n" +
+      "rules:\n" +
+      "- use only ids that appear in the state (D-1, Q-3...). a new item gets a short lowercase ref (n1, n2, auth) so other ops in the same batch can point at it; the app assigns the real id.\n" +
+      "- baseVersion is the version shown in the state and mode is exactly \"" + m + "\". no comments, no trailing commas. an op this mode can't use gets the whole batch refused.\n" +
+      "- stored text is neutral and precise: normal capitalization, no persona, no jokes, no markdown headings. your chat reply keeps your own voice.\n" +
+      "- never re-add something the state already has.\n" +
+      "- you only propose. the user approves each change; nothing is saved until they do, so never claim it's saved. you can't confirm decisions, resolve conflicts or set the stage.\n" +
+      "- propose only what this conversation actually established or raised. small talk or a pure question gets no tag. keep a batch focused (under 12 ops).";
+  }
+  const ARCHITECT_RULES = modeRules("architect");
+  // the system block for a project thread. opts: { mode, digest, version, stage, feedback }
   function projectBlock(opts) {
-    let s = ARCHITECT_RULES.replace("__V__", String(opts.version)) +
+    let s = modeRules(opts.mode).replace("__V__", String(opts.version)) +
       "\ncurrent stage " + opts.stage + ": " + (STAGE_FOCUS[opts.stage] || "") +
       "\n\nproject state (v" + opts.version + "):\n" + opts.digest;
     if (opts.feedback) s += "\n\n" + opts.feedback;
@@ -335,7 +383,7 @@
   return {
     SLOT_CANDIDATES, VISION_CANDIDATES, NON_CHAT, resolveSlotIds,
     ACTION_MAX_STEPS, DEFAULT_SYSTEM, EXAMPLES, STYLE_REMINDER, CUSTOM_ANCHOR,
-    MEMORY_RULE, MEMORY_JUNK, MEMORY_TAG_RE, VAULT_RULES, ACTION_TAG_RE, ARCHITECT_RULES, STAGE_FOCUS,
+    MEMORY_RULE, MEMORY_JUNK, MEMORY_TAG_RE, VAULT_RULES, ACTION_TAG_RE, ARCHITECT_RULES, MODE_PROMPTS, STAGE_FOCUS, modeRules,
     estTokens, memoryBlock, cleanModelText, reasoningParams, parseActions, validateAction, isReadAction, stripTags, stripBatchTags, projectBlock,
     BACKUP_PROVIDERS, backupModel, isCodingTask, langFromName, composeUser, buildMessages, toolReport
   };

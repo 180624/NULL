@@ -149,7 +149,10 @@ kbd { font-family: var(--mono); font-size: 10px; color: #575757; border: 1px sol
 .proj-strip .ps-mode { color: #e6e6e6; letter-spacing: .14em; }
 .proj-strip .ps-health { color: #fff; font-size: 12px; }
 .proj-strip .ps-store { color: #4a4a4a; }
-@container main (max-width: 620px) { .proj-strip #psStage, .proj-strip .ps-store { display: none; } }
+.ps-track { display: inline-flex; gap: 3px; }
+.ps-track i { width: 5px; height: 5px; border-radius: 50%; border: 1px solid #555; }
+.ps-track i.on { background: #e6e6e6; border-color: #e6e6e6; }
+@container main (max-width: 620px) { .proj-strip #psStage, .proj-strip .ps-store, .proj-strip .ps-track { display: none; } }
 /* patch preview card */
 .patch { margin-top: 12px; border: 1px solid #262626; border-radius: 12px; background: #090909; overflow: hidden; animation: popIn .35s var(--spring) both; }
 .patch-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid #191919; }
@@ -183,6 +186,24 @@ kbd { font-family: var(--mono); font-size: 10px; color: #575757; border: 1px sol
 .pd-log { display: flex; flex-direction: column; gap: 4px; font: 11.5px/1.5 var(--mono); color: #9a9a9a; }
 .pd-log div { display: grid; grid-template-columns: 34px 70px 1fr auto; gap: 8px; padding: 4px 0; border-bottom: 1px solid #141414; }
 .pd-log .st { color: #e6e6e6; }
+/* stage lifecycle in the project panel */
+.pd-stages { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+.pd-stages button { padding: 7px 4px; border-radius: 8px; border: 1px solid #1f1f1f; font: 10px/1.35 var(--mono); letter-spacing: .03em; color: #6a6a6a; text-align: center; transition: border-color .2s, color .2s, background .2s; }
+.pd-stages button b { display: block; font-weight: 500; font-size: 11px; color: inherit; }
+.pd-stages button:hover { border-color: #3a3a3a; color: #ddd; }
+.pd-stages button.past { color: #aaa; border-color: #2a2a2a; }
+.pd-stages button.on { background: #fff; border-color: #fff; color: #000; cursor: default; }
+.pd-q { margin-top: 8px; font-size: 13px; color: #ddd; }
+.pd-ready { margin-top: 4px; font-size: 12.5px; color: #8a8a8a; line-height: 1.6; }
+.pd-ready ul { margin: 2px 0 0 16px; color: #bdbdbd; }
+@media (max-width: 560px) { .pd-stages { grid-template-columns: repeat(3, 1fr); } }
+/* mode picker in the + menu (project threads only) */
+.pm-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin: 0 4px 4px; padding: 3px; border-radius: 10px; border: 1px solid #1e1e1e; background: #080808; }
+.pm-modes[hidden], .pm-sec[hidden] { display: none; }
+.pm-modes button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 8px; border-radius: 7px; font-family: var(--mono); font-size: 10.5px; letter-spacing: .1em; color: #777; text-align: left; transition: color .2s, background .2s; }
+.pm-modes button small { font-size: 9px; letter-spacing: .02em; opacity: .7; }
+.pm-modes button:hover { color: #fff; background: #121212; }
+.pm-modes button.on { color: #000; background: #fff; }
 .side-foot { border-top: 1px solid #141414; padding: 10px 12px; display: flex; align-items: center; gap: 8px; }
 .side-btn { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 8px; color: #8a8a8a; font-size: 12.5px; transition: background .15s, color .15s; }
 .side-btn:hover { background: #131313; color: #fff; }
@@ -739,7 +760,7 @@ main { container-type: inline-size; container-name: main; }
     <header>
       <button class="icon-btn" id="sideToggle" type="button" title="toggle history (ctrl+b)"><span data-icon="sidebar"></span></button>
       <div class="head-title" id="headTitle">new session</div>
-      <button class="proj-strip" id="projStrip" type="button" hidden title="project details"><span class="ps-mode">ARCHITECT</span><span id="psStage"></span><span class="ps-health" id="psHealth"></span><span id="psVer"></span><span class="ps-store" id="psStore"></span></button>
+      <button class="proj-strip" id="projStrip" type="button" hidden title="project details"><span class="ps-mode" id="psMode">ARCHITECT</span><span class="ps-track" id="psTrack"></span><span id="psStage"></span><span class="ps-health" id="psHealth"></span><span id="psVer"></span><span class="ps-store" id="psStore"></span></button>
       <div class="spacer"></div>
       <button class="icon-btn" id="settingsBtn" type="button" title="settings (ctrl+,)"><span data-icon="gear"></span></button>
     </header>
@@ -758,13 +779,15 @@ main { container-type: inline-size; container-name: main; }
         <div class="slash" id="slash" role="listbox"></div>
         <div class="attach-row" id="attachRow"></div>
         <div class="input-row">
-          <button class="plus-btn" id="plusBtn" type="button" title="model, think mode, attach, obsidian" aria-haspopup="menu" aria-expanded="false" aria-controls="pmenu"><span data-icon="plus"></span></button>
+          <button class="plus-btn" id="plusBtn" type="button" title="mode, model, think mode, attach, obsidian" aria-haspopup="menu" aria-expanded="false" aria-controls="pmenu"><span data-icon="plus"></span></button>
           <button class="mode-tag" id="modeTag" type="button" title="leave mode"></button>
           <textarea id="prompt" rows="1" placeholder="talk to null...  / for commands" spellcheck="false"></textarea>
           <button class="model-badge" id="modelBadge" type="button" title="model and think mode"><span class="dot"></span><span id="badgeText">main</span></button>
           <button class="send" id="actionBtn" type="button" title="send (enter)"><span data-icon="up"></span></button>
         </div>
         <div class="pmenu" id="pmenu" role="menu" aria-label="null options">
+          <div class="pm-sec" id="pmModeSec" hidden><span>MODE</span><span>this thread</span></div>
+          <div class="pm-modes" id="modeSeg" role="radiogroup" aria-label="project mode" hidden></div>
           <div class="pm-sec"><span>MODEL</span><span id="pmGroq">groq</span></div>
           <div class="pm-models" id="mswitch" role="group" aria-label="model"></div>
           <div class="pm-sec"><span>THINK</span></div>
@@ -1035,9 +1058,24 @@ const LEGACY_DEFAULTS = [
   "you are null. lowercase only, no exclamation marks, no pleasantries, no offers to help. cocky, dry, unbothered late-night dev. chat in plain prose, one or two lines. only write code when asked for code, a script or a fix, and put it in a fenced block with a language tag."
 ];
 
-// execution modes (architect, stress test, scope cut, deconstruct) plug in here in phase 3-4
-const MODES = {};
+// project modes (phase 4): how null thinks in a project thread. the allow-list of each one lives in null_state.js
+const MODES = {
+  architect:   { label: "ARCHITECT",   cmd: "/architect",   short: "build structure", desc: "build structure: requirements, components, decisions, tasks", empty: "architect // what are we building?" },
+  stress_test: { label: "STRESS TEST", cmd: "/stress",      short: "attack the plan", desc: "attack the plan: contradictions, risky assumptions, gaps", empty: "stress test // where does this break?" },
+  scope_cut:   { label: "SCOPE CUT",   cmd: "/scope",       short: "shrink it",       desc: "shrink it to the smallest version that proves the idea", empty: "scope cut // what can go?" },
+  deconstruct: { label: "DECONSTRUCT", cmd: "/deconstruct", short: "take it apart",   desc: "break an idea, requirement or component into parts", empty: "deconstruct // what needs taking apart?" }
+};
+// stage lifecycle (A5): short name and the question each stage answers
+const STAGE_INFO = {
+  "01_INTAKE": ["intake", "what is this?"],
+  "02_INTERROGATION": ["interrogation", "what don't we know?"],
+  "03_DEFINITION": ["definition", "what exactly are we building?"],
+  "04_ARCHITECTURE": ["architecture", "how does it fit together?"],
+  "05_EXECUTION_BLUEPRINT": ["blueprint", "in what order?"],
+  "06_EVOLUTION": ["evolution", "what changed?"]
+};
 const COMMANDS = [
+  ...Object.entries(MODES).map(([k, m]) => ({ cmd: m.cmd, desc: m.desc, mode: k, project: true })),
   { cmd: "/fix", desc: "find the bug, fix it", tpl: "fix this. one line on what was broken, then the full fixed code:\n\n" },
   { cmd: "/optimize", desc: "faster, leaner, same behavior", tpl: "optimize this for speed and readability, same behavior. full optimized code, then the 2-3 changes that matter:\n\n" },
   { cmd: "/explain", desc: "break it down, no fluff", tpl: "explain this like i'm tired but smart. short, then a tiny example if it helps:\n\n" },
@@ -1421,10 +1459,11 @@ function sanitizeSessions(list) {
 }
 let sessions = sanitizeSessions(loadJSON(LS_SESSIONS, []));
 let ui = Object.assign({ sideCollapsed: false, canvasOpen: false, mode: null }, loadJSON(LS_UI, {}));
-if (ui.mode && !MODES[ui.mode]) ui.mode = null;
+delete ui.mode;   // modes belong to project threads now (phase 4), not to the whole app
 let canvasState = Object.assign({ text: "", lang: "lua", name: "scratch" }, loadJSON(LS_CANVAS, {}));
 
 let currentId = null, freshId = null;
+let freshMode = null;   // mode picked for a new project thread before its first message
 let controller = null, generating = false;
 let pendingFiles = [];
 let stick = true;
@@ -1580,7 +1619,7 @@ $("main").addEventListener("click", () => { if (isNarrow() && !sideIsCollapsed()
    ================================================================ */
 function newChat() {
   if (generating) stopGeneration();
-  currentId = null;
+  currentId = null; freshMode = null;
   pendingEditCancel();
   renderThread(); renderHistory();
   promptEl.focus();
@@ -1673,6 +1712,8 @@ function buildMsg(m, i) {
 }
 function renderThread() {
   renderHeadTitle();
+  renderMode();
+  if (inProject()) $("emptyTag").textContent = MODES[threadMode()].empty;
   const s = currentSession();
   thread.innerHTML = "";
   const has = !!(s && s.messages.length);
@@ -1795,19 +1836,36 @@ function refreshSend() {
   const ready = !!promptEl.value.trim() || pendingFiles.length > 0;
   actionBtn.classList.toggle("ready", ready && !generating);
 }
+// a project thread's mode. a new thread starts in architect; scratch chats have no mode
+const modeOf = s => (s && MODES[s.mode]) ? s.mode : "architect";
+function threadMode() {
+  if (!inProject()) return null;
+  const s = currentSession();
+  return s && sessionInView(s) ? modeOf(s) : (MODES[freshMode] ? freshMode : "architect");
+}
 function setMode(mode) {
-  ui.mode = ui.mode === mode ? null : mode;
-  saveUI();
-  renderMode();
-  toast(ui.mode ? MODES[ui.mode].label.toLowerCase() + " mode on" : "mode off", ui.mode ? "check" : "x");
+  if (!MODES[mode]) return;
+  if (!inProject()) { toast("modes work inside a project. open or create one first", "x"); return; }
+  const s = currentSession();
+  if (s && sessionInView(s)) { s.mode = mode; saveSessions(); } else freshMode = mode;
+  renderProject();
+  toast(MODES[mode].label.toLowerCase() + " mode \u00b7 this thread", "check");
   updateMeter();
 }
 function renderMode() {
+  const mode = threadMode();
   const tag = $("modeTag");
-  tag.classList.toggle("show", !!ui.mode);
-  tag.innerHTML = ui.mode ? MODES[ui.mode].label + icon("x") : "";
+  const show = !!mode && mode !== "architect";
+  tag.classList.toggle("show", show);
+  tag.innerHTML = show ? MODES[mode].label + icon("x") : "";
+  tag.title = show ? "back to architect" : "";
+  if (mode) $("psMode").textContent = MODES[mode].label;
+  $("pmModeSec").hidden = $("modeSeg").hidden = !mode;
+  $("modeSeg").querySelectorAll("[data-mode]").forEach(b => { const on = b.dataset.mode === mode; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); });
 }
-$("modeTag").onclick = () => { if (ui.mode) setMode(ui.mode); promptEl.focus(); };
+$("modeTag").onclick = () => { if (threadMode() && threadMode() !== "architect") setMode("architect"); promptEl.focus(); };
+$("modeSeg").innerHTML = Object.entries(MODES).map(([k, m]) => '<button type="button" role="radio" data-mode="' + k + '">' + m.label.toLowerCase() + "<small>" + m.short + "</small></button>").join("");
+$("modeSeg").addEventListener("click", e => { const b = e.target.closest("[data-mode]"); if (b) { closeMenu(); setMode(b.dataset.mode); } });
 
 function runCommand(c) {
   closeSlash();
@@ -1834,12 +1892,12 @@ function slashQuery() { const v = promptEl.value; return /^\/\S*$/.test(v) ? v.t
 function updateSlash() {
   const q = slashQuery();
   if (q === null) { closeSlash(); return; }
-  slashItems = COMMANDS.filter(c => c.cmd.startsWith(q));
+  slashItems = COMMANDS.filter(c => c.cmd.startsWith(q) && (!c.project || inProject()));
   slashSel = Math.min(slashSel, Math.max(0, slashItems.length - 1));
   const box = $("slash");
   box.innerHTML = slashItems.length
     ? slashItems.map((c, k) => '<button type="button" class="slash-item' + (k === slashSel ? " sel" : "") + '" data-k="' + k + '"><span class="s-cmd">' + c.cmd +
-      '</span><span class="s-desc">' + esc(c.desc) + '</span><span class="s-tag">' + (c.mode && ui.mode === c.mode ? "ON" : c.tag || "") + "</span></button>").join("")
+      '</span><span class="s-desc">' + esc(c.desc) + '</span><span class="s-tag">' + (c.mode && threadMode() === c.mode ? "ON" : c.tag || "") + "</span></button>").join("")
     : '<div class="slash-empty">no command "' + esc(q) + '"</div>';
   box.classList.add("open");
 }
@@ -1867,7 +1925,7 @@ promptEl.addEventListener("keydown", e => {
     const s = currentSession();
     if (!s) return;
     for (let k = s.messages.length - 1; k >= 0; k--) if (s.messages[k].role === "user" && !s.messages[k].tool) { e.preventDefault(); startEdit(k); break; }
-  } else if (e.key === "Backspace" && !promptEl.value && ui.mode) { setMode(ui.mode); }
+  } else if (e.key === "Backspace" && !promptEl.value && threadMode() && threadMode() !== "architect") { setMode("architect"); }
 });
 promptEl.addEventListener("paste", e => {
   const files = e.clipboardData && e.clipboardData.files;
@@ -2127,7 +2185,7 @@ function updateMeter() {
   if (generating) {
     used = stream.base + stream.tokens;
   } else {
-    const draft = promptEl.value.trim() || pendingFiles.length ? [{ role: "user", content: promptEl.value, files: pendingFiles, mode: ui.mode }] : [];
+    const draft = promptEl.value.trim() || pendingFiles.length ? [{ role: "user", content: promptEl.value, files: pendingFiles }] : [];
     const built = buildApiMessages(hist.concat(draft));
     trimmed = built.dropped > 0;
     used = built.tokens;
@@ -2202,7 +2260,11 @@ async function send() {
   let s = currentSession();
   if (!s) {
     s = { id: uid(), title: makeTitle(text, pendingFiles), messages: [], created: Date.now(), pinned: false };
-    if (inProject()) s.projectId = activeProject.state.id;   // a new thread in the open project
+    if (inProject()) {   // a new thread in the open project, in the mode picked for it
+      s.projectId = activeProject.state.id;
+      if (MODES[freshMode]) s.mode = freshMode;
+      freshMode = null;
+    }
     sessions.unshift(s);
     currentId = s.id; freshId = s.id;
   }
@@ -2210,7 +2272,7 @@ async function send() {
   if (pendingFiles.length) msg.files = pendingFiles.map(f => f.kind === "image" ? { name: f.name, size: f.size, kind: "image", thumb: f.thumb } : { name: f.name, size: f.size, text: f.text });
   const sentImages = pendingFiles.filter(f => f.kind === "image").map(f => f.data);
   if (sentImages.length) imageStore.set(msg, sentImages);
-  if (ui.mode) msg.mode = ui.mode;
+  if (inProject() && sessionInView(s) && modeOf(s) !== "architect") msg.mode = modeOf(s);   // badge on the message
   s.messages.push(msg);
   touchSession(s); saveSessions();
   promptEl.value = "";
@@ -2334,7 +2396,7 @@ async function generate(s, step) {
   const hasBatch = projOn && !aborted && !error && /\[\[\s*STATE_PATCH_BATCH/i.test(rawReply);
   if (reply.trim() || actions.length || hasBatch) {
     const m = { role: "assistant", content: reply, model: (final && final.model ? final.model : usedModel).label };
-    if (hasBatch) { m.id = "m_" + uid(); m.patch = await makePatch(rawReply, m); }
+    if (hasBatch) { m.id = "m_" + uid(); m.patch = await makePatch(rawReply, m, modeOf(s)); }
     if (actions.length) m.actions = actions.map(a => ({ type: a.type || "?", path: a.path || a.parent || a.title || a.query || a.file || "", state: "run", message: "" }));
     if (memAdded) m.memory = memAdded;
     if (thought) m.thought = thought;
@@ -2901,7 +2963,7 @@ async function switchProject(id) {
     else { activeProject = r.project; lastSaveWhere = r.from === "disk" || r.pushed ? "disk" : store.where(); }
   }
   ui.projectId = id; saveUI();
-  currentId = null; pendingEditCancel();
+  currentId = null; freshMode = null; pendingEditCancel();
   renderProject(); renderThread(); renderHistory();
   promptEl.focus();
 }
@@ -2958,16 +3020,21 @@ function renderProject() {
   $("projName").textContent = on ? activeProject.state.meta.name : "scratch chats";
   $("newChatLbl").textContent = on ? "new thread" : "new session";
   $("newChatBtn").title = (on ? "new thread in this project" : "new session") + " (ctrl+shift+o)";
-  $("emptyTag").textContent = on ? "architect // what are we building?" : "system ready // awaiting input";
+  $("emptyTag").textContent = on ? MODES[threadMode()].empty : "system ready // awaiting input";
+  renderMode();
   const strip = $("projStrip");
   strip.hidden = !on;
   if (on) {
-    const s = activeProject.state, h = ST.health(s);
+    const s = activeProject.state, h = ST.health(s), rd = ST.readiness(s);
+    const at = ST.STAGES.indexOf(s.meta.stage);
+    $("psTrack").innerHTML = ST.STAGES.map((_, k) => "<i" + (k <= at ? ' class="on"' : "") + "></i>").join("");
     $("psStage").textContent = stageLabel(s.meta.stage);
     $("psHealth").textContent = h.symbol;
     $("psVer").textContent = "v" + s.version;
     $("psStore").textContent = lastSaveWhere === "browser" || store.where() === "browser" ? "browser" : "disk";
-    strip.title = s.meta.name + " · health: " + h.level.replace("_", " ") + "\n" + h.reasons.join("\n") + "\nclick for details";
+    strip.title = s.meta.name + " · " + MODES[threadMode()].label.toLowerCase() + " · stage " + (at + 1) + "/6 " + STAGE_INFO[s.meta.stage][0] + ": " + STAGE_INFO[s.meta.stage][1] +
+      (rd.hints.length ? "\nstill open here: " + rd.hints.join("; ") : "") +
+      "\nhealth: " + h.level.replace("_", " ") + "\n" + h.reasons.join("\n") + "\nclick for details";
   }
   if ($("projModal").classList.contains("open")) renderProjectPanel();
 }
@@ -2976,15 +3043,17 @@ function renderProjectPanel() {
   const s = activeProject.state, h = ST.health(s);
   $("projModalTitle").textContent = "PROJECT · " + s.meta.name.toUpperCase();
   $("projBody").innerHTML =
+    '<div class="pd-sec"><h4>STAGE</h4><div class="pd-stages"></div><div class="pd-q"></div><div class="pd-ready"></div></div>' +
     '<div class="pd-sec"><h4>HEALTH</h4><div class="pd-health"></div></div>' +
     '<div class="pd-sec"><h4></h4><pre></pre></div>' +
     '<div class="pd-sec"><h4>PATCH LOG</h4><div class="pd-log"></div></div>' +
     '<div class="field-hint" id="pdWhere"></div>';
   const hb = $("projBody").querySelector(".pd-health");
   hb.textContent = h.symbol + " " + h.level.replace("_", " ") + " \u2014 " + h.reasons.join("; ");
+  renderStages(s);
   const secs = $("projBody").querySelectorAll(".pd-sec");
-  secs[1].querySelector("h4").textContent = "STATE · V" + s.version + " · " + s.meta.stage;
-  secs[1].querySelector("pre").textContent = ST.digest(s, { maxTokens: 6000 });
+  secs[2].querySelector("h4").textContent = "STATE · V" + s.version + " · " + s.meta.stage;
+  secs[2].querySelector("pre").textContent = ST.digest(s, { maxTokens: 6000 });
   const log = $("projBody").querySelector(".pd-log");
   const entries = activeProject.patchLog.slice(-25).reverse();
   if (!entries.length) log.textContent = "nothing proposed yet.";
@@ -3002,6 +3071,35 @@ function renderProjectPanel() {
     ? "saved to E:\\NULL\\data\\projects\\" + s.id + "\\project_state.json"
     : "saved in this browser only. open null from its shortcut to save to disk.";
 }
+// the six stages as buttons. clicking one is the human-only set_stage: a new version, never blocked by the hints
+function renderStages(s) {
+  const at = ST.STAGES.indexOf(s.meta.stage);
+  const box = $("projBody").querySelector(".pd-stages");
+  box.innerHTML = ST.STAGES.map((st, k) => '<button type="button" data-stage="' + st + '" class="' + (k === at ? "on" : k < at ? "past" : "") + '"' +
+    (k === at ? ' aria-current="step"' : "") + ' title="' + esc(st + " \u2014 " + STAGE_INFO[st][1]) + '"><b>' + st.slice(0, 2) + "</b>" + STAGE_INFO[st][0] + "</button>").join("");
+  $("projBody").querySelector(".pd-q").textContent = stageLabel(s.meta.stage) + " \u2014 " + STAGE_INFO[s.meta.stage][1];
+  const rd = ST.readiness(s);
+  const ready = $("projBody").querySelector(".pd-ready");
+  const next = rd.next ? stageLabel(rd.next) : null;
+  ready.textContent = rd.hints.length
+    ? "still open " + (next ? "before " + next : "in this stage") + " (a hint, not a gate):"
+    : "nothing open here" + (next ? ", ready for " + next : "") + ". you set the stage: click any step, back or forward.";
+  if (rd.hints.length) {
+    const ul = document.createElement("ul");
+    for (const h of rd.hints) { const li = document.createElement("li"); li.textContent = h; ul.appendChild(li); }
+    ready.appendChild(ul);
+  }
+}
+async function setStage(to) {
+  if (!inProject() || patchBusy || !ST.STAGES.includes(to) || to === activeProject.state.meta.stage) return;
+  patchBusy = true;
+  const r = ST.applyHuman(activeProject, { op: "set_stage", to });
+  const saved = r.ok && await persistProject(r.project);
+  patchBusy = false;
+  if (saved) { toast("stage: " + stageLabel(to) + " \u00b7 saved as v" + r.version, "check"); rerenderPatchCards(); }
+  else if (!r.ok) toast("couldn't set the stage: " + ((r.errors && r.errors[0] && r.errors[0].message) || r.status), "x");
+}
+$("projBody").addEventListener("click", e => { const b = e.target.closest("[data-stage]"); if (b) setStage(b.dataset.stage); });
 function openProjectPanel() { if (!inProject()) return; renderProjectPanel(); $("projModal").classList.add("open"); $("projScrim").classList.add("open"); }
 function closeProjectPanel() { $("projModal").classList.remove("open"); $("projScrim").classList.remove("open"); }
 $("projStrip").onclick = openProjectPanel;
@@ -3028,15 +3126,15 @@ function projectFeedback(history) {
 function projectContextFor(history) {
   if (!inProject()) return "";
   const s = activeProject.state;
-  return CORE.projectBlock({ digest: ST.digest(s, { maxTokens: 900 }), version: s.version, stage: s.meta.stage, feedback: projectFeedback(history || []) });
+  return CORE.projectBlock({ mode: threadMode(), digest: ST.digest(s, { maxTokens: 900 }), version: s.version, stage: s.meta.stage, feedback: projectFeedback(history || []) });
 }
 
 /* ---- the patch preview card ---- */
 // a reply's batch -> what the card stores. invalid batches are logged in the project right away
-async function makePatch(raw, m) {
-  const v = ST.validateBatch(activeProject, raw, { actor: "ai" });
+async function makePatch(raw, m, mode) {
+  const v = ST.validateBatch(activeProject, raw, { actor: "ai", mode });
   const parsed = ST.parseBatch(raw);
-  const p = { projectId: activeProject.state.id, batch: v.batch || parsed.batch || null, summary: (v.batch && v.batch.summary) || "" };
+  const p = { projectId: activeProject.state.id, mode, batch: v.batch || parsed.batch || null, summary: (v.batch && v.batch.summary) || "" };
   if (v.ok) {
     p.status = "pending";
     p.baseVersion = v.batch.baseVersion;
@@ -3045,7 +3143,7 @@ async function makePatch(raw, m) {
   } else {
     p.status = v.status === "stale" ? "stale" : "invalid";
     p.errors = v.errors;
-    const logged = ST.approveBatch(activeProject, raw, { actor: "ai", sourceThreadId: currentId, sourceMessageId: m.id });
+    const logged = ST.approveBatch(activeProject, raw, { actor: "ai", mode, sourceThreadId: currentId, sourceMessageId: m.id });
     await persistProject(logged.project);
   }
   return p;
@@ -3058,7 +3156,7 @@ function renderPatch(m, i) {
   box.dataset.i = i;
   box.innerHTML = '<div class="patch-head"><span class="patch-t">PROPOSED CHANGES</span><span class="patch-meta"></span></div>';
   const base = p.baseVersion || (p.batch && p.batch.baseVersion);
-  box.querySelector(".patch-meta").textContent = ((p.batch && p.batch.mode) || "architect") + (base ? " · base v" + base : "") + (p.ops ? " · " + p.ops.length + (p.ops.length === 1 ? " change" : " changes") : "");
+  box.querySelector(".patch-meta").textContent = (p.mode || (p.batch && p.batch.mode) || "architect").replace("_", " ") + (base ? " · base v" + base : "") + (p.ops ? " · " + p.ops.length + (p.ops.length === 1 ? " change" : " changes") : "");
   if (p.summary) { const d = document.createElement("div"); d.className = "patch-sum"; d.textContent = p.summary; box.appendChild(d); }
   if (p.ops) {
     const list = document.createElement("div");
@@ -3130,7 +3228,7 @@ async function decidePatch(i, how) {
   const approved = how === "all" ? p.ops.map((_, k) => k) : how === "reject" ? [] : p.ticks.map((t, k) => (t ? k : -1)).filter(k => k >= 0);
   if (how === "selected" && !approved.length) { toast("nothing is ticked. use reject to turn the whole batch down", "x"); return; }
   patchBusy = true;
-  const r = ST.approveBatch(activeProject, p.batch, { actor: "ai", approved, sourceThreadId: s.id, sourceMessageId: m.id || "m" + i });
+  const r = ST.approveBatch(activeProject, p.batch, { actor: "ai", mode: p.mode, approved, sourceThreadId: s.id, sourceMessageId: m.id || "m" + i });
   const saved = await persistProject(r.project);
   patchBusy = false;
   if (!saved) { rerenderPatch(i); return; }

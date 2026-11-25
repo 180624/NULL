@@ -497,6 +497,9 @@
     if (actor === "ai" && !MODES.includes(b.mode)) e1.push(err(1, -1, "mode", "mode must be one of " + MODES.join(", ")));
     if (b.summary !== undefined && (typeof b.summary !== "string" || b.summary.length > 300)) e1.push(err(1, -1, "summary", "summary must be text up to 300 characters"));
     if (e1.length) return report("rejected", e1);
+    // the thread's mode is set by the app, not by the model: a stress test thread can't label its batch "architect"
+    if (actor === "ai" && opts.mode && b.mode !== opts.mode)
+      return report("rejected", [err(3, -1, "mode_mismatch", "this thread is in " + opts.mode + " mode, but the batch says \"" + b.mode + "\"")]);
     const ctx = { actor, mode: b.mode, version: state.version + 1 };
 
     // steps 2-3: shape, fields, static permissions
@@ -690,10 +693,10 @@
     const next = clone(project);
     const parsed = parseBatch(input);
     const raw = parsed.batch || null;
-    const base = { at, actor, mode: raw && raw.mode, summary: raw && raw.summary, baseVersion: raw && raw.baseVersion,
+    const base = { at, actor, mode: (actor === "ai" && opts.mode) || (raw && raw.mode), summary: raw && raw.summary, baseVersion: raw && raw.baseVersion,
       sourceThreadId: opts.sourceThreadId || (raw && raw.sourceThreadId) || null, sourceMessageId: opts.sourceMessageId || (raw && raw.sourceMessageId) || null,
       ops: raw ? clone(raw.ops) : null };
-    const full = validateBatch(project, input, { actor });
+    const full = validateBatch(project, input, { actor, mode: opts.mode });
     if (!full.ok) {
       logEntry(next, Object.assign(base, { status: full.status, errors: full.errors }));
       return { ok: false, status: full.status, errors: full.errors, project: next };
@@ -717,7 +720,7 @@
     }
     // the approved subset must still be valid on its own (atomic: all of it or none of it)
     const subset = Object.assign({}, full.batch, { ops: approved.map(i => ops[i]) });
-    const sub = validateBatch(project, subset, { actor });
+    const sub = validateBatch(project, subset, { actor, mode: opts.mode });
     if (!sub.ok) {
       const errors = sub.errors.map(e => Object.assign({}, e, { index: e.index >= 0 ? approved[e.index] : e.index }));
       logEntry(next, Object.assign(base, { status: "rejected", approved, unticked, errors }));
@@ -829,6 +832,51 @@
     const symbol = { healthy: "\u25cf", attention: "\u25d0", at_risk: "\u25cb" }[level];
     return { level, symbol, reasons: reasons.length ? reasons : ["no open conflicts, blocking questions or high-risk assumptions"],
       counts: { openConflicts: openConflicts.length, structural: structural.length, blockingQuestions: blocking.length, highRiskAssumptions: risky.length } };
+  }
+
+  // soft hints for the stage strip (A5): what's still thin before the current stage is done. never blocks anything.
+  function readiness(state) {
+    const stage = state.meta.stage;
+    const at = STAGES.indexOf(stage);
+    const live = kind => state.items.filter(x => x.kind === kind && !isDead(x));
+    const n = (k, one, many) => k + " " + (k === 1 ? one : many);
+    const hints = [];
+    const blocking = live("question").filter(x => x.status === "open" && x.blocking);
+    const openConflicts = live("conflict").filter(x => x.status === "open");
+    if (stage === "01_INTAKE") {
+      if (!state.meta.oneLiner) hints.push("no one-liner yet");
+      if (!live("requirement").length && !live("source").length && !live("decision").length) hints.push("nothing captured yet: no requirements, sources or decisions");
+    }
+    if (stage === "02_INTERROGATION") {
+      if (!live("question").length) hints.push("no questions asked yet");
+      if (!live("assumption").length) hints.push("no assumptions written down yet");
+      const untested = live("assumption").filter(x => x.status === "open" && x.risk === "high" && !x.howToTest);
+      if (untested.length) hints.push(n(untested.length, "high-risk assumption has", "high-risk assumptions have") + " no way to test it (" + untested.map(x => x.id).join(", ") + ")");
+    }
+    if (stage === "03_DEFINITION") {
+      if (!live("requirement").some(x => x.priority === "must" && x.status === "in")) hints.push("no must-have requirement in scope");
+      if (!live("decision").some(x => x.status === "confirmed")) hints.push("no confirmed decision yet");
+      const proposed = live("decision").filter(x => x.status === "proposed");
+      if (proposed.length) hints.push(n(proposed.length, "decision is", "decisions are") + " still only proposed (" + proposed.map(x => x.id).join(", ") + ")");
+    }
+    if (stage === "04_ARCHITECTURE") {
+      const comps = live("component");
+      if (!comps.length) hints.push("no components yet");
+      const noRole = comps.filter(x => !x.role);
+      if (noRole.length) hints.push(n(noRole.length, "component has", "components have") + " no role (" + noRole.map(x => x.id).join(", ") + ")");
+    }
+    if (stage === "05_EXECUTION_BLUEPRINT") {
+      const ms = live("milestone"), tasks = live("task");
+      if (!ms.length) hints.push("no milestones yet");
+      if (!tasks.length) hints.push("no tasks yet");
+      const inMs = new Set(state.links.filter(l => l.rel === "part_of").map(l => l.from));
+      const loose = tasks.filter(t => !inMs.has(t.id));
+      if (ms.length && loose.length) hints.push(n(loose.length, "task belongs", "tasks belong") + " to no milestone (" + loose.map(x => x.id).join(", ") + ")");
+    }
+    // after intake, blocking questions and open conflicts always count
+    if (blocking.length && at >= 1) hints.push(n(blocking.length, "blocking question", "blocking questions") + " open (" + blocking.map(x => x.id).join(", ") + ")");
+    if (openConflicts.length) hints.push(n(openConflicts.length, "open conflict", "open conflicts") + " (" + openConflicts.map(x => x.id).join(", ") + ")");
+    return { stage, next: STAGES[at + 1] || null, ready: !hints.length, hints };
   }
 
   /* ================================================================
@@ -987,7 +1035,7 @@
   return {
     SCHEMA, MAX_VERSIONS, MAX_OPS, STAGES, MODES, KINDS, RELS, OPS, HUMAN_ONLY, MODE_RULES,
     createProject, validateState, parseBatch, validateBatch, approveBatch, applyHuman,
-    restoreVersion, undo, diffStates, findConflicts, health, digest, exportMarkdown, serializeState,
+    restoreVersion, undo, diffStates, findConflicts, health, readiness, digest, exportMarkdown, serializeState,
     idCmp, kindOfId
   };
 });

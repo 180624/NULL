@@ -58,6 +58,9 @@ Project ──┬── project_state.json   (ONE authoritative knowledge docume
 
 The mode applies to the current thread. It is chosen from the `+` menu or by slash command, and it is recorded on every patch.
 
+- **Stored per thread** (Phase 4). A new thread starts in Architect. A mode picked before the first message becomes that thread's mode. Scratch chats have no mode.
+- **The thread's mode is authoritative.** The app passes it to the validator, and a batch whose `mode` label doesn't match it is refused at step 3 (`mode_mismatch`). So a Stress Test thread can't escape its allow-list by writing `"mode":"architect"`. The patch log records the thread's mode.
+
 | Mode | Command | Job | May propose (see A6) |
 |---|---|---|---|
 | **Architect** | `/architect` | Build structure: requirements, components, decisions, milestones, tasks | all AI ops |
@@ -83,6 +86,13 @@ The allow-list is enforced **in code** by the validator. The prompt describing i
 - The AI may *propose* a stage change (`propose_stage`). **Only you set the stage** (`set_stage`, human-only).
 - **Readiness hints are soft.** For example: "3 blocking questions open before 03_DEFINITION is done". They never hard-block, and moving backwards is allowed.
 - All four modes work in every stage. The stage changes what the prompt focuses on.
+- **Readiness** (Phase 4) is the pure function `readiness(state)`, which returns `{ stage, next, ready, hints[] }`. Per stage:
+  - 01: a one-liner, and something captured
+  - 02: questions and assumptions exist, and every high-risk assumption has a way to test it
+  - 03: a must-have in scope, a confirmed decision, no decisions left only proposed
+  - 04: components exist, each with a role
+  - 05: milestones and tasks exist, and every task belongs to a milestone
+  - after 01: blocking questions and open conflicts always count
 
 ## A6. AI proposes, code validates
 
@@ -245,7 +255,7 @@ Each file starts with YAML front-matter (`project`, `version`, `stage`) and the 
 | **1** ✅ | Remove Roblox Studio code in the order given in Part B §6.3. **Keep and decouple** the Obsidian vault and Markdown export support (vault startup separated from Studio polling; vault actions moved out of the agent loop). Uninstall the installed plugin. Remove the plugin source and benchmark (they remain in git history, commit `c47f458`). Archive the old chats once to `archive_roblox/` (Q6). | Done 2026-11-25. The app boots with no Studio code, and chat, backups, attachments and the vault still work |
 | **2** ✅ | Approved at the checkpoint 2026-11-25. `null_state.js` (schema, patch validator, apply, forward Undo, structural conflicts, Project Health, digest, `exportMarkdown`). Unit-tested in Node (`node --test`) **before any AI integration**. | Tests cover: stale `baseVersion`, duplicate ops, invalid references, circular dependencies, human-only op rejection, mode allow-lists, conflicts, forward Undo (v10 → restore v7 → v11), 30-version cap, byte-identical exports. **Verification checkpoint with you before Phase 3.** |
 | **3** ✅ | Built 2026-11-25, plus the `StorageAdapter` (`null_store.js`: disk through the helper, IndexedDB fallback). AI proposals in **Architect** mode: `[[STATE_PATCH_BATCH]]` in the prompt and parser, state digest, before → after **Approve/Reject Patch Preview** cards, patch log, **multi-thread project switcher** (create, name, switch) | A messy idea becomes a structured state with no change applied without your click |
-| **4** | Stress Test, Scope Cut, Deconstruct (prompts plus allow-lists); 6-stage lifecycle UI (stage strip, `propose_stage` / `set_stage`, readiness hints) | All modes work on the same project |
+| **4** ✅ | Built 2026-11-25. Stress Test, Scope Cut, Deconstruct (prompts plus allow-lists); 6-stage lifecycle UI (stage strip, `propose_stage` / `set_stage`, readiness hints) | All modes work on the same project |
 | **5** | Deterministic Markdown exports (the 3 files), vault overwrite mode, conflict list, Health indicator, version timeline with restore | Exports are byte-stable; health is explained |
 | **6** | Local backend key security: serve NULL from the local helper (own origin, closed CORS), move keys into `.env` on the helper side (Q7), migrate data by export/import; plus hardening | Keys are no longer readable by other local pages |
 
@@ -288,6 +298,7 @@ Each file starts with YAML front-matter (`project`, `version`, `stage`) and the 
 | `applyHuman(project, action)` | Human buttons: `confirm_decision`, `reject_decision`, `reopen_decision`, `resolve_conflict`, `dismiss_conflict`, `set_stage`, `delete_item`, `edit_item` |
 | `restoreVersion(project, n)` / `undo(project)` | Forward-only: restoring v7 at v10 creates v11 |
 | `findConflicts(state)` / `health(state)` | Structural conflicts, and Health with its reasons |
+| `readiness(state)` | Soft stage hints (A5). Never blocks anything |
 | `digest(state, { maxTokens })` | The compact view each prompt carries, urgent items first |
 | `exportMarkdown(state)` | `PROJECT_BLUEPRINT.md`, `TASKS.md`, `DECISION_LOG.md`, byte-stable |
 | `serializeState(state)` | The bytes of `project_state.json` (sorted keys) |
@@ -297,9 +308,11 @@ Each file starts with YAML front-matter (`project`, `version`, `stage`) and the 
 
 - **No clock reads when you pass a time.** Every function takes `now`, so the tests use a fixed clock.
 - **Inputs are never mutated.** Every function returns a new project.
-- **Tests:** `node --test tests` (59 tests, built-in Node test runner, no packages).
+- **Tests:** `node --test tests` (71 tests, built-in Node test runner, no packages).
   - 53 cover the engine.
   - 6 start a real helper on a spare port with a temporary data folder and test project storage.
+  - 12 cover Phase 4: all four modes on one project, the mode-mismatch guard, prompt examples agreeing with the allow-lists, prompt size, and readiness.
+- **`validateBatch` / `approveBatch` take `mode`:** the thread's mode. When given, the batch's own label must match it.
 
 **Phase 3 wiring (how the pieces meet in `NULL.html`)**
 
@@ -309,7 +322,28 @@ Each file starts with YAML front-matter (`project`, `version`, `stage`) and the 
   - **Invalid or stale:** the card shows the errors, and the batch is logged in the patch log right away.
 - **The card:** `approve selected`, `approve all` and `reject` call `approveBatch`, then save through `null_store.js`. The card then shows the result: the new version, the assigned IDs, and anything unticked automatically with the reason.
 - **The header strip** shows `ARCHITECT · stage · health · vN · disk|browser`. Clicking it opens the project panel: health reasons, the full digest and the patch log.
-- **Model routing:** architect turns count as heavy reasoning, so they never fall back to the small FLASH model while a backup is configured.
+- **Model routing:** project turns (every mode) count as heavy reasoning, so they never fall back to the small FLASH model while a backup is configured, and Gemini uses its stronger code model. NULL doesn't switch to MAX by itself: MAX has a daily cap, so you pick it in the model switch when you want it.
+
+**Phase 4 wiring**
+
+- **Prompts:** `CORE.modeRules(mode)` builds each mode's block (614–770 estimated tokens). It contains:
+  - who NULL is in that mode, and its job
+  - the tag with that mode's name
+  - only the ops that mode may use
+  - the shared rules
+
+  A test checks that every op example in a prompt is allowed by `MODE_RULES`.
+- **Picking a mode:**
+  - **The `+` menu:** a MODE section, shown in projects only.
+  - **Slash commands:** `/architect`, `/stress`, `/scope`, `/deconstruct`.
+  - **The composer chip:** shows any mode other than Architect. Clicking it, or Backspace in an empty box, returns to Architect.
+  - **The header strip:** shows the mode.
+- **Patch cards** remember the thread's mode, and both validation and approval are held to it.
+- **Stages:**
+  - The header strip shows a 6-dot track.
+  - The project panel has a STAGE section: six buttons, the stage's question and the readiness hints.
+  - Clicking a stage is the human `set_stage`, saved as a new version, back or forward.
+  - An approved `propose_stage` card row moves the stage the same way.
 
 ---
 
