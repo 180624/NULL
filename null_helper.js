@@ -27,7 +27,7 @@ const os = require("os");
 
 const PORT = Number(process.env.NULL_HELPER_PORT) || 41932;   // env overrides exist for tests only
 const HOST = "127.0.0.1";
-const VERSION = 6;                     // 4 = project storage · 5 = vault export · 6 = serves NULL, keys in .env, ai proxy, chats on disk
+const VERSION = 7;                     // 4 = project storage · 5 = vault export · 6 = serves NULL, keys in .env, ai proxy, chats on disk · 7 = delete project, sharp icons
 const DIR = __dirname;
 const STATE = require("./null_state.js");   // the same engine NULL.html runs: files are validated before they're written
 const CORE = require("./null_core.js");     // provider addresses (gemini, cerebras)
@@ -245,7 +245,7 @@ function saveProject(p) {
 function deleteProject(b) {
   const id = b && b.id;
   const src = projectDir(id);   // checks the id
-  if (!fs.existsSync(src)) { const e = new Error("no such project on disk"); e.status = 404; throw e; }
+  if (!fs.existsSync(src)) { const e = new Error("no such project on disk"); e.status = 404; e.gone = true; throw e; }
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   const dest = path.join(DATA_ROOT, "deleted", id + "-" + stamp);
   fs.mkdirSync(dest, { recursive: true });
@@ -484,7 +484,8 @@ function migrate(b) {
 
 /* ---------- serving NULL itself (phase 6) ---------- */
 const STATIC = { "/null_core.js": "text/javascript", "/null_state.js": "text/javascript", "/null_store.js": "text/javascript",
-  "/logo.png": "image/png", "/null_v2.ico": "image/x-icon", "/favicon.ico": "image/x-icon" };
+  "/logo.png": "image/png", "/null_v2.ico": "image/x-icon", "/favicon.ico": "image/x-icon", "/null.webmanifest": "application/manifest+json",
+  "/icons/null-32.png": "image/png", "/icons/null-192.png": "image/png", "/icons/null-256.png": "image/png", "/icons/null-512.png": "image/png" };
 const PAGE_HEADERS = {
   "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer", "Cross-Origin-Opener-Policy": "same-origin",
@@ -494,7 +495,7 @@ const PAGE_HEADERS = {
 function servePage(res) {
   let html;
   try { html = fs.readFileSync(path.join(DIR, "NULL.html"), "utf8"); } catch (e) { return send(res, 500, { ok: false, error: "NULL.html missing" }); }
-  const inject = "<script>window.NULL_SERVED = true; window.NULL_BRIDGE_TOKEN = " + JSON.stringify(TOKEN) + ";</script>";
+  const inject = "<script>window.NULL_SERVED = true; window.NULL_BRIDGE_TOKEN = " + JSON.stringify(TOKEN) + ";</script>\n<link rel=\"manifest\" href=\"null.webmanifest\">";
   html = html.replace('<script src="bridge_token.js"></script>', () => inject);
   res.writeHead(200, PAGE_HEADERS);
   res.end(html);
@@ -684,7 +685,7 @@ async function route(req, res, url) {
 
   if (req.method === "POST" && p === "/project/delete") {
     try { return send(res, 200, Object.assign({ ok: true }, deleteProject(await readBody(req)))); }
-    catch (e) { return send(res, e.status || 400, { ok: false, error: e.message }); }
+    catch (e) { return send(res, e.status || 400, { ok: false, error: e.message, gone: !!e.gone }); }
   }
   if (req.method === "POST" && p === "/project/vault-export") {
     try { return send(res, 200, Object.assign({ ok: true }, exportToVault(await readBody(req)))); }

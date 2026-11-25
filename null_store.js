@@ -94,7 +94,10 @@
         let r = { ok: true };
         if (ready()) {
           r = await call("/project/delete", { method: "POST", body: JSON.stringify({ id }), timeout: 15000 });
-          if (!r.ok && r.status !== 404) return { ok: false, error: r.error || "couldn't delete" };
+          // only "this project isn't on disk" counts as done. a helper without the route also answers 404,
+          // and then nothing was deleted: say so instead of pretending
+          if (!r.ok && !r.gone) return { ok: false, error: r.status === 404 ? "the helper running is older than this page: close NULL and open it from the shortcut" : r.error || "couldn't delete" };
+          if (!r.ok) r = { ok: true };
         }
         await safe(() => idbDelete(id), false);
         return { ok: true, moved: r.moved, threads: r.threads || 0 };

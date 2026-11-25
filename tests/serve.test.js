@@ -222,8 +222,37 @@ describe("deleting a project", () => {
     const chats = (await call("/chats")).sessions.map(c => c.id);
     assert.ok(chats.includes("keep_me") && !chats.includes("thread_x"), "other chats stay");
   });
-  test("unknown or bad ids are refused", async () => {
-    assert.equal((await post("/project/delete", { id: "p_nothere1" })).status, 404);
+  test("unknown or bad ids are refused; a missing project says so (gone), unlike a missing route", async () => {
+    const r = await post("/project/delete", { id: "p_nothere1" });
+    assert.equal(r.status, 404);
+    assert.equal(r.gone, true);
+    const noRoute = await post("/project/no-such-route", { id: "p_nothere1" });
+    assert.equal(noRoute.status, 404);
+    assert.equal(noRoute.gone, undefined, "an older helper's 404 must not read as 'already deleted'");
     assert.equal((await post("/project/delete", { id: "../../x" })).status, 400);
+  });
+  test("the store only reports a delete when the helper really did it", async () => {
+    global.self = {};   // null_store.js attaches to self in a browser
+    require("../null_store.js");
+    const make = answer => self.NULL_STORE.createStore(async () => answer, () => true);
+    assert.equal((await make({ ok: false, status: 404, error: "not found" }).remove("p_x1")).ok, false, "old helper without the route");
+    assert.match((await make({ ok: false, status: 404, error: "not found" }).remove("p_x1")).error, /older than this page/);
+    assert.equal((await make({ ok: false, status: 404, gone: true, error: "no such project on disk" }).remove("p_x1")).ok, true);
+    assert.deepEqual(await make({ ok: true, moved: "data/deleted/p_x1-t", threads: 2 }).remove("p_x1"), { ok: true, moved: "data/deleted/p_x1-t", threads: 2 });
+  });
+});
+
+describe("icons", () => {
+  test("a multi-size icon, large PNGs and a manifest are served; the page links them", async () => {
+    const ico = await new Promise(resolve => http.get({ host: "127.0.0.1", port: PORT, path: "/null_v2.ico", headers: { Host: "127.0.0.1:" + PORT } }, res => { const c = []; res.on("data", d => c.push(d)); res.on("end", () => resolve(Buffer.concat(c))); }));
+    const sizes = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => ico[6 + i * 16] || 256);
+    assert.deepEqual(sizes, [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]);
+    for (const s of [32, 192, 256, 512]) assert.equal((await raw("GET", "/icons/null-" + s + ".png", {})).headers["content-type"], "image/png");
+    const man = await raw("GET", "/null.webmanifest", {});
+    assert.equal(man.headers["content-type"], "application/manifest+json");
+    assert.deepEqual(JSON.parse(man.text).icons.map(i => i.sizes), ["192x192", "256x256", "512x512"]);
+    const page = (await raw("GET", "/", {})).text;
+    assert.match(page, /<link rel="manifest" href="null.webmanifest">/);
+    assert.match(page, /<link rel="icon" href="null_v2.ico" sizes="16x16 [^"]*256x256">/);
   });
 });

@@ -18,6 +18,12 @@ page = base & "\NULL.html"
 url  = "file:///" & Replace(Replace(page, "\", "/"), " ", "%20")
 
 ' ---- local helper -------------------------------------------
+' a helper left running from before an update doesn't know the newer routes (delete, icons...):
+' if the one answering is older than this version, it is stopped and the current one starts.
+Const NEED_HELPER = 7
+If BridgeUp() Then
+  If HelperVersion(HelperStatus()) < NEED_HELPER Then StopOldHelper
+End If
 If Not BridgeUp() Then
   node = FindFirst(Array( _
     "E:\nodejs\node.exe", _
@@ -52,6 +58,22 @@ st = HelperStatus()
 If HelperVersion(st) >= 6 And InStr(st, """migrated"":true") > 0 Then url = "http://127.0.0.1:41932/"
 sh.Run """" & edge & """ --app=""" & url & """", 1, False
 
+
+' stops NULL's own helper only: node processes started with null_helper.js
+Sub StopOldHelper()
+  Dim wmi, procs, p, n
+  On Error Resume Next
+  Set wmi = GetObject("winmgmts:\\.\root\cimv2")
+  Set procs = wmi.ExecQuery("SELECT * FROM Win32_Process WHERE Name = 'node.exe' AND CommandLine LIKE '%null_helper.js%'")
+  For Each p In procs
+    p.Terminate
+  Next
+  On Error GoTo 0
+  For n = 1 To 25
+    If Not BridgeUp() Then Exit For
+    WScript.Sleep 200
+  Next
+End Sub
 
 ' any http answer (even 401 without the token) means the helper is up
 Function BridgeUp()

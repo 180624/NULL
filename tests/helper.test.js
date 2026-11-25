@@ -36,9 +36,9 @@ after(() => { if (child) child.kill(); fs.rmSync(DATA, { recursive: true, force:
 const project = () => S.createProject({ id: "p_helpertest", name: "Helper test", now: NOW });
 const add = (p, text) => S.approveBatch(p, { baseVersion: p.state.version, mode: "architect", ops: [{ op: "add_item", kind: "question", item: { text } }] }, { now: NOW }).project;
 
-test("status reports version 6", async () => {
+test("status reports version 7", async () => {
   const r = await call("/status");
-  assert.equal(r.version, 6);
+  assert.equal(r.version, 7);
 });
 test("a request without the token is refused", async () => {
   const res = await fetch("http://127.0.0.1:" + PORT + "/projects");

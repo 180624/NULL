@@ -9,7 +9,8 @@
 <script src="null_core.js"></script>
 <script src="null_state.js"></script>
 <script src="null_store.js"></script>
-<link rel="icon" href="null_v2.ico">
+<link rel="icon" href="null_v2.ico" sizes="16x16 20x20 24x24 32x32 40x40 48x48 64x64 96x96 128x128 256x256">
+<link rel="icon" type="image/png" sizes="256x256" href="icons/null-256.png">
 <style>
 :root {
   --bg: #050505;
@@ -2905,6 +2906,7 @@ async function checkHelper() {
   } else if (!helper.up && was) { vault.ok = false; renderVault(); renderProject(); }
   else renderVault();
   if (!projectsBooted) bootProjects();
+  if (SERVED && helper.up && helper.version < HELPER_NEEDED && !helper.warnedOld) { helper.warnedOld = true; toast("null's helper is out of date. close NULL and open it from the shortcut to update it.", "x"); }
   // while it's down: retry after 30s, then back off up to 5 min (coming back to the window checks right away)
   clearTimeout(helperTimer);
   if (helper.up) helperRetry = 30000;
@@ -3147,8 +3149,10 @@ function renderProjectMenu() {
 function openProjectMenu() { renderProjectMenu(); projMenu.classList.add("open"); $("projBtn").setAttribute("aria-expanded", "true"); refreshProjectList(); }
 let projDelArm = null, projDelTimer = 0;
 // removes a project and its threads from NULL. on disk nothing is erased: the helper moves them to data\deleted\
+const HELPER_NEEDED = 7;   // the helper version this page expects (delete project, icons)
 async function deleteProject(id) {
   const meta = projectList.find(x => x.id === id);
+  if (helper.up && helper.version < HELPER_NEEDED) { toast("the helper running is older than this page. close NULL and open it from the shortcut, then delete again.", "x"); return; }
   const threads = sessions.filter(x => x.projectId === id);
   if (generating && threads.some(t => t.id === currentId)) stopGeneration();
   const r = await store.remove(id);
@@ -3158,9 +3162,13 @@ async function deleteProject(id) {
   if (SERVED && r.moved) for (const t of threads) chatSaved.delete(t.id);   // the helper already moved their files
   if (ids.has(currentId)) currentId = null;
   saveSessions();
-  if (ui.projectId === id) await switchProject(null);
+  const menuWasOpen = projMenu.classList.contains("open");
+  if (ui.projectId === id) await switchProject(null);   // the open project went: back to scratch chats
   await refreshProjectList();
-  renderProjectMenu(); renderHistory(); renderThread();
+  if (projectList.some(x => x.id === id)) { toast("the project is still on disk, so it wasn't deleted. reopen NULL from the shortcut and try again.", "x"); renderProjectMenu(); return; }
+  renderProjectMenu();
+  if (menuWasOpen && !projMenu.classList.contains("open")) openProjectMenu();   // stay open: you see it disappear
+  renderHistory(); renderThread();
   toast("deleted " + (meta ? "\u201c" + meta.name + "\u201d" : "project") + (threads.length ? " + " + threads.length + (threads.length === 1 ? " thread" : " threads") : "") +
     (r.moved ? " \u00b7 kept in E:\\NULL\\" + r.moved.replace(/\//g, "\\") : ""), "x");
 }
@@ -4220,7 +4228,7 @@ function renderMemories() {
     list.appendChild(row);
   }
   const tok = memories.reduce((a, m) => a + estTokens(m.text) + 2, 0);
-  $("memHint").textContent = memories.length + (memories.length === 1 ? " memory" : " memories") + (memories.length ? " · ~" + tok + " tokens added to every request" : "") + ". null saves new ones on his own; edit or delete anything here.";
+  $("memHint").textContent = memories.length + (memories.length === 1 ? " memory" : " memories") + (memories.length ? " · ~" + tok + " tokens added to every request" : "") + ". null suggests new ones under its replies and saves only the ones you keep; edit or delete anything here.";
   $("memClear").style.visibility = memories.length ? "visible" : "hidden";
   updateMeter();
 }
