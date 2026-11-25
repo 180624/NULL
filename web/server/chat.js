@@ -145,6 +145,12 @@ async function handleChat(request, env, deps) {
   try { body = JSON.parse(raw); } catch (e) { return fail(400, "bad request"); }
   const turn = readTurn(body);
   if (turn.error) return fail(400, turn.error);
+  // a signed-in account: its saved custom instructions and memories count, not what the page sent
+  if (user.profile) {
+    turn.customInstructions = String(user.customInstructions || "");
+    turn.memories = (Array.isArray(user.memories) ? user.memories : []).slice(-LIMITS.memories)
+      .map(m => ({ text: String((m && m.text) || "").slice(0, LIMITS.memoryChars).trim() })).filter(m => m.text);
+  }
 
   const messages = buildPrompt(turn);
   const promptTokens = messages.reduce((a, m) => a + CORE.estTokens(m.content) + 4, 0);

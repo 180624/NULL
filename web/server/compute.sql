@@ -2,7 +2,7 @@
 --  NULL web edition: Compute Bar storage (step W3, applied to Supabase in step W4)
 --  the rules live in web/server/compute.js. postgres only keeps the events and makes the
 --  "add only if still under the line" check atomic per user, so parallel requests can't both slip under.
---  NOT YET RUN against a real database: W4 applies and tests it on supabase.
+--  tested on real postgres (pglite) in tests/schema.test.js; applied to supabase after schema.sql.
 -- ================================================================
 
 create table if not exists compute_events (
@@ -20,6 +20,9 @@ create index if not exists compute_events_at on compute_events (at);
 alter table compute_events enable row level security;
 drop policy if exists compute_events_own_read on compute_events;
 create policy compute_events_own_read on compute_events for select using (auth.uid() = user_id);
+-- explicit grants (don't rely on a project's default privileges): accounts read, only the server writes
+revoke all on compute_events from anon, authenticated;
+grant select on compute_events to authenticated;
 
 -- store.userEvents(user, since)
 create or replace function compute_user_events(p_user uuid, p_since timestamptz)

@@ -1,6 +1,6 @@
 # NULL — Public Web Edition plan
 
-**Status:** W1–W3 built 2026-11-25 (web build and leak test, `/api/chat`, Compute Bar); W4 onward planned.
+**Status:** W1–W4 built 2026-11-25 (web build and leak test, `/api/chat`, Compute Bar, accounts and data); W5 onward planned. A real Supabase project is still to be created: that's yours (see W4 as built).
 
 **Ground rule:** the local `NULL.exe` setup stays exactly as it is. The web edition is a second build target (`web/`) made from the same engine files. It never reads `E:\NULL\data\` or `.env`, and never changes them.
 
@@ -124,6 +124,61 @@
   - the stream opening and closing with compute state; the light model past 100%, with no model name in the stream
   - the 429 path; `/api/compute`
 - **Checked in a browser** through the dev server with a tiny budget: 0% → 46% → 92%, then the light model, with the card showing 100% and "Back to full speed in 2h 59m". After a reload, the card loaded its state from `/api/compute`.
+
+## W4 as built
+
+- **`web/server/schema.sql`** (apply it, then `compute.sql`, in Supabase's SQL editor):
+  - **`profiles`:** custom instructions (max 2,000 characters), up to 100 memories, the age confirmation, plan and `plan_until`.
+  - **`projects`:** keyed by owner + id, holding the state, version history and patch log, like the local files.
+  - **`threads`:** keyed by owner + id, holding the whole thread.
+  - **Row-level security** on all three: an account reaches only its own rows.
+  - **Explicit grants:** accounts may update only `display_name`, `custom_instructions` and `memories`, so plan, `plan_until` and the age confirmation can't be changed from an account.
+  - **The 13+ trigger** on `auth.users` refuses a sign-up without `{ "age_13_plus": true }`, even through a direct call to the auth API.
+  - **`save_project()`** runs as the caller (row-level security applies) and keeps the local helper's 409 rule.
+- **Tested on real Postgres** with PGlite (dev dependency `@electric-sql/pglite@0.5.16`, never shipped) in `tests/schema.test.js`. A small stand-in provides Supabase's `auth.users`, `auth.uid()` and the `anon` / `authenticated` / `service_role` roles. 10 tests:
+  - two accounts can't read, overwrite or delete each other's projects, threads or profiles
+  - a signed-out visitor reaches nothing
+  - an account can't raise its plan or edit its age confirmation
+  - sign-ups without 13+ are refused
+  - `save_project` refuses older, divergent or shorter-log copies
+  - the compute functions are server-only
+
+  These tests found a real bug: `compute.sql` had a read-own policy but no grant, so its policy did nothing. Fixed with explicit grants.
+- **`web/server/auth.js`:**
+  - **`verifyToken`:** HS256 with `SUPABASE_JWT_SECRET`, or ES256/RS256 against `<SUPABASE_URL>/auth/v1/.well-known/jwks.json`. It requires a valid signature, `exp`, role and audience `authenticated`, and a UUID subject; `alg: none` and everything else is refused.
+  - **`supabaseAuth`:** sign up (always sends the 13+ flag; "check your email" when confirmation is on), sign in, refresh, sign out, over Supabase Auth's HTTP API.
+  - **`devAuth`:** the same four calls in memory, signing real HS256 tokens, for the dev server and tests.
+  - Web Crypto only, so it runs on any edge runtime.
+- **`web/server/db.js`:**
+  - **`supabaseDb`:** PostgREST with **the signed-in user's own token**, so row-level security applies even to the server's own queries.
+  - **`memoryDb`:** in-memory, with the same owner rule and 409 rule.
+  - **`supabaseComputeStore`:** uses the service key; server only.
+- **`web/server/api.js`, `handleApi`:**
+  - `/api/auth/signup|signin|refresh|signout`: sign-up needs `age13: true`, a real email and an 8–128 character password
+  - `/api/me`
+  - `/api/projects`, `/api/project` (GET/POST, validated with `null_state.js`, 409), `/api/project/delete` (also deletes that project's threads)
+  - `/api/chats`, `/api/profile`
+  - `/api/chat` and `/api/compute`: `/api/chat` now uses the account's **saved** custom instructions and memories, not what the page sends
+  - The shapes match the local helper's, so the page's project and chat code didn't change.
+- **The page** (new web-only fences; the local view is still byte-identical):
+  - **The gate:** the NULL wordmark, email and password, "sign in / create account", and an **"i'm 13 or older"** checkbox to create an account. Decision 4 taken: a checkbox, not a date of birth.
+  - **Session:** kept in `localStorage` and refreshed shortly before it expires. A 401 shows the gate again.
+  - **Saving:** projects save to the account (the store's backend). Chats and memories sync with the same save code as the desktop app. Custom instructions go to the profile.
+  - **Settings → ACCOUNT:** email, plan, **sign out**. Signing out flushes chats, then clears this browser's copies. A different email signing in clears them first too.
+- **`web/dev-server.js`:** every `/api` route through `handleApi`. With `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` it uses your Supabase project; without them, accounts and data are in memory. The old "skip sign-in" switch is gone.
+- **`tests/api.test.js`** (11): sign-up rules, sign-in/refresh/sign-out, forged, expired, unsigned, wrong-secret and wrong-role tokens, ES256 via published keys, two accounts isolated through every route, 401 without a token, 409 through the API, the saved profile reaching the prompt, and the exact requests both Supabase adapters send.
+- **Checked in a browser** (dev server, in-memory accounts, fake provider):
+  1. The gate shows, and sign-up without the tick is refused.
+  2. Sign-up works; a project is approved (v2), a chat and custom instructions are saved, and all of it is back after a reload.
+  3. Sign out empties this browser.
+  4. A second account sees nothing of the first.
+
+**What only you can do (before W6):**
+1. Create a free Supabase project.
+2. In its SQL editor, run `web/server/schema.sql`, then `web/server/compute.sql`.
+3. Copy the project URL, the anon key and the service-role key into `web/.env.dev` (git-ignored). Add the JWT secret too if the project still signs tokens with HS256.
+
+Then run the dev server against it. Not yet tried against a real Supabase project: the exact auth responses, the JWKS path, and PostgREST's upsert and `in.()` behaviour.
 
 ## 1. What the codebase gives us
 
@@ -283,7 +338,7 @@ These two names are all the UI ever shows. The model behind each tier is chosen 
 | **W1** ✅ | Fence local-only code in `NULL.html`; `web/build.js` with the allow-list; build test for leaks | `web/dist/` builds; the leak test passes; the local app is unchanged (all local tests pass) |
 | **W2** ✅ | `/api/chat` with server-side prompt assembly, streaming, a mock provider for tests | A test proves the client can't place text before the core; no provider or model names reach the client |
 | **W3** ✅ | Compute Bar: `compute_events`, `reserve_compute`, fallback tier, spend cap, the ring and card | Window math tested (rolling expiry, resets-in, 100% falls back, global cap pauses) |
-| **W4** | Supabase Auth, 13+ gate, tables + RLS, `null_store` `api` backend, profile with Custom Instructions | Two test users can't see each other's data; saves keep the 409 guard |
+| **W4** ✅ | Supabase Auth, 13+ gate, tables + RLS, `null_store` `api` backend, profile with Custom Instructions | Two test users can't see each other's data; saves keep the 409 guard |
 | **W5** | `sample_project.json` + onboarding button; terms and privacy pages | A new account reaches a populated project in one click |
 | **W6** | Deploy to Cloudflare Pages + Supabase; secrets in the dashboard, never in git; abuse limits; error pages; the NULL Core / NULL Deep tiers with the 14-day Launch Beta (§5b) | A public URL works from a clean browser; the leak test runs on the deployed files; the beta window and the tier budgets are tested |
 | **W7** | NULL Pro billing: merchant-of-record checkout, webhook to `profiles.plan`, 18+ purchase confirmation, end-of-beta notices | A test purchase unlocks NULL Deep; a cancelled one returns to NULL Core without losing data |

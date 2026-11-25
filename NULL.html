@@ -812,6 +812,26 @@ main { container-type: inline-size; container-name: main; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+/* @web-only:start
+
+.gate { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: #050505; padding: 16px; }
+.gate[hidden] { display: none; }
+.gate-box { width: min(360px, 100%); display: flex; flex-direction: column; gap: 14px; }
+.gate-logo { width: 190px; margin: 0 auto; display: block; }
+.gate-tag { text-align: center; font-family: var(--mono); font-size: 10.5px; letter-spacing: .14em; color: #555; margin-top: -6px; }
+.gate-tabs { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #1e1e1e; border-radius: 10px; padding: 3px; background: #080808; }
+.gate-tabs button { padding: 7px; border-radius: 7px; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; color: #777; }
+.gate-tabs button.on { background: #fff; color: #000; }
+.gate form { display: flex; flex-direction: column; gap: 9px; }
+.gate input[type=email], .gate input[type=password] { height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid #232323; background: #0b0b0b; color: #eee; font-size: 13.5px; outline: none; }
+.gate input:focus { border-color: #444; }
+.gate-age { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #bbb; }
+.gate-age[hidden] { display: none; }
+.gate-age input { accent-color: #fff; }
+.gate .btn.solid { height: 40px; }
+.gate-msg { min-height: 18px; font-size: 12px; color: #9a9a9a; line-height: 1.5; text-align: center; }
+.gate-fine { font-size: 11px; color: #444; text-align: center; line-height: 1.5; }
+@web-only:end */
 </style>
 </head>
 <body class="booting">
@@ -1039,6 +1059,12 @@ main { container-type: inline-size; container-name: main; }
       <div class="field-hint" id="sysHint"></div>
     </section>
     <section>
+<!-- @web-only:start
+      <div class="sec-title"><h4>ACCOUNT</h4><button class="btn sm" id="signOut" type="button">sign out</button></div>
+      <div class="field-hint" id="acctHint">signed in</div>
+    </section>
+    <section>
+@web-only:end -->
       <div class="sec-title"><h4>DATA</h4></div>
       <div class="btn-grid">
         <button class="btn" type="button" id="exportJson"><span data-icon="download"></span>export all</button>
@@ -1063,6 +1089,23 @@ main { container-type: inline-size; container-name: main; }
   <div class="modal-body" id="projBody"></div>
 </div>
 
+<!-- @web-only:start
+<div class="gate" id="gate" hidden role="dialog" aria-label="sign in to NULL">
+  <div class="gate-box">
+    <img class="gate-logo" src="logo.png" alt="NULL">
+    <div class="gate-tag">THE AI THAT REMEMBERS EVERY DECISION BEHIND YOUR PROJECT</div>
+    <div class="gate-tabs" role="tablist"><button type="button" data-gate="signin" class="on">sign in</button><button type="button" data-gate="signup">create account</button></div>
+    <form id="gateForm" novalidate>
+      <input id="gateEmail" type="email" placeholder="email" autocomplete="email" spellcheck="false">
+      <input id="gatePass" type="password" placeholder="password" autocomplete="current-password">
+      <label class="gate-age" id="gateAgeRow" hidden><input type="checkbox" id="gateAge"> i'm 13 or older</label>
+      <button class="btn solid" type="submit" id="gateGo">sign in</button>
+      <div class="gate-msg" id="gateMsg" role="status"></div>
+    </form>
+    <div class="gate-fine">NULL is for people aged 13 and over. your projects and chats are kept in your account.</div>
+  </div>
+</div>
+@web-only:end -->
 <script>
 "use strict";
 // prompts + tag parser live in null_core.js (pure functions, testable in node)
@@ -1141,7 +1184,12 @@ function loadMemories() {
   memories = (Array.isArray(raw) ? raw : []).filter(m => m && typeof m.text === "string" && m.text.trim())
     .map(m => ({ id: String(m.id || uid()), text: m.text.trim().slice(0, 200), source: m.source === "auto" ? "auto" : "manual", created: m.created || Date.now() }));
 }
+/* @local-only:start */
 const saveMemories = () => SERVED ? queueProfileSave() : saveJSON(LS_MEMORY, memories);
+/* @local-only:end */
+/* @web-only:start
+const saveMemories = () => queueProfileSave();   // web: memories live in the account
+@web-only:end */
 const memKey = t => t.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
 // add a fact unless it is already known; a more detailed version replaces a shorter one it contains
 function addMemory(text, source) {
@@ -1615,7 +1663,12 @@ function sanitizeSessions(list) {
     return out;
   });
 }
+/* @local-only:start */
 let sessions = SERVED ? [] : sanitizeSessions(loadJSON(LS_SESSIONS, []));   // served: loaded from disk at boot
+/* @local-only:end */
+/* @web-only:start
+let sessions = [];   // web: chats load from the account after sign-in
+@web-only:end */
 let ui = Object.assign({ sideCollapsed: false, canvasOpen: false, mode: null }, loadJSON(LS_UI, {}));
 delete ui.mode;   // modes belong to project threads now (phase 4), not to the whole app
 let canvasState = Object.assign({ text: "", lang: "lua", name: "scratch" }, loadJSON(LS_CANVAS, {}));
@@ -1629,7 +1682,12 @@ let stream = { base: 0, tokens: 0, firstAt: 0 };
 
 const thread = $("thread"), chat = $("chat"), promptEl = $("prompt"), actionBtn = $("actionBtn");
 const currentSession = () => sessions.find(s => s.id === currentId) || null;
+/* @local-only:start */
 const saveSessions = () => SERVED ? queueChatSave() : saveJSON(LS_SESSIONS, sessions);
+/* @local-only:end */
+/* @web-only:start
+const saveSessions = () => queueChatSave();
+@web-only:end */
 const saveSettings = () => { queueSettingsCopy(); return saveJSON(LS_SETTINGS, settings); };
 const saveUI = () => { queueSettingsCopy(); return saveJSON(LS_UI, ui); };
 
@@ -2933,9 +2991,10 @@ function projectPayload() {
   return { mode: modeOf(s), stage: st.meta.stage, version: st.version, digest: ST.digest(st, { maxTokens: 900 }), feedback: projectFeedback(s.messages) };
 }
 async function streamGroq(picked, messages, signal, onPiece, opts) {
-  const res = await fetch("/api/chat", { method: "POST", signal, headers: { "Content-Type": "application/json" },
+  const res = await fetch("/api/chat", { method: "POST", signal, headers: Object.assign({ "Content-Type": "application/json" }, await authHeaders()),
     body: JSON.stringify({ tier: picked.sub, messages, project: projectPayload(), customInstructions: settings.customInstructions,
       memories: memories.map(m => m.text), styleLock: settings.styleLock, temperature: settings.temperature }) });
+  if (res.status === 401) { setSession(null); showGate("your session ended. sign in again."); throw new Error("sign in to keep going."); }
   if (!res.ok) {
     let msg = "";
     try { const j = await res.json(); msg = j.error || ""; if (j.compute) noteCompute(j.compute); } catch (e) {}
@@ -2961,6 +3020,7 @@ let actionAbort = false;
 let helper = { up: false, version: 0, tokenBad: false };
 
 // opts.timeout (ms, default 5000): vault search reads every note, a cold first search on a big vault takes several seconds
+/* @local-only:start */
 async function bridgeFetch(route, opts) {
   opts = Object.assign({}, opts);
   const wait = opts.timeout || 5000;
@@ -2979,6 +3039,52 @@ async function bridgeFetch(route, opts) {
   } catch (e) {
     return { ok: false, error: timedOut ? "helper took too long (over " + Math.round(wait / 1000) + "s)" : "helper not running" };
   } finally { clearTimeout(t); }
+/* @local-only:end */
+/* @web-only:start
+// web: the edition's own /api routes, with the account's session (refreshed shortly before it runs out)
+const LS_SESSION = "null_session";
+let session = (() => { const s = loadJSON(LS_SESSION, null); return s && s.access_token ? s : null; })();
+const signedIn = () => !!session;
+function setSession(s) {
+  session = s && s.access_token ? s : null;
+  if (session) saveJSON(LS_SESSION, session); else { try { localStorage.removeItem(LS_SESSION); } catch (e) {} }
+}
+let refreshing = null;
+async function freshToken() {
+  if (!session) return "";
+  if (session.expires_at - 60 > Date.now() / 1000) return session.access_token;
+  if (!refreshing) refreshing = (async () => {
+    try {
+      const r = await fetch("/api/auth/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: session.refresh_token }) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.session) setSession(Object.assign({ email: session.email }, j.session));
+      else { setSession(null); showGate("your session ended. sign in again."); }
+    } catch (e) {} finally { refreshing = null; }
+  })();
+  await refreshing;
+  return session ? session.access_token : "";
+}
+async function authHeaders() { const tok = await freshToken(); return tok ? { "Authorization": "Bearer " + tok } : {}; }
+async function bridgeFetch(route, opts) {
+  opts = Object.assign({}, opts);
+  const wait = opts.timeout || 15000;
+  delete opts.timeout;
+  const ctl = new AbortController();
+  let timedOut = false;
+  const t = setTimeout(() => { timedOut = true; ctl.abort(); }, wait);
+  try {
+    const res = await fetch(BRIDGE + route, Object.assign({ cache: "no-store", signal: ctl.signal }, opts, {
+      headers: Object.assign({ "Content-Type": "application/json" }, await authHeaders(), opts.headers || {})
+    }));
+    let body = {};
+    try { body = await res.json(); } catch (e) {}
+    if (res.status === 401 && session) { setSession(null); showGate("your session ended. sign in again."); }
+    if (!res.ok) return Object.assign({ ok: false, status: res.status, error: body.error || "http " + res.status }, body);
+    return body;
+  } catch (e) {
+    return { ok: false, error: timedOut ? "null's server took too long" : "can't reach null's server" };
+  } finally { clearTimeout(t); }
+@web-only:end */
 }
 const VAULT_TIMEOUT = 30000;
 
@@ -3227,7 +3333,12 @@ async function runVaultStep(s, m, msgEl, actions, step) {
    and can only PROPOSE changes; null_state.js validates them and the user approves on the patch card.
    ================================================================ */
 const ST = window.NULL_STATE;
+/* @local-only:start */
 const store = window.NULL_STORE.createStore(bridgeFetch, () => helper.up && helper.version >= 4);
+/* @local-only:end */
+/* @web-only:start
+const store = window.NULL_STORE.createStore(bridgeFetch, () => signedIn());   // web: projects save to the account
+@web-only:end */
 let activeProject = null;       // full project container for ui.projectId
 let projectList = [];
 let projectsBooted = false;
@@ -3294,7 +3405,12 @@ async function newProject(name) {
   if (!r.ok) { toast("couldn't create the project: " + (r.error || "unknown error"), "x"); return; }
   await refreshProjectList();
   await switchProject(p.state.id);
+  /* @local-only:start */
   toast("project created · saved " + (r.where === "disk" ? "to data/projects" : "in the browser (helper off)"), "save");
+  /* @local-only:end */
+/* @web-only:start
+  toast("project created", "save");
+@web-only:end */
 }
 
 /* ---- switcher menu ---- */
@@ -3400,7 +3516,12 @@ function renderProject() {
     $("psStage").textContent = stageLabel(s.meta.stage);
     $("psHealth").textContent = h.symbol;
     $("psVer").textContent = "v" + s.version;
+    /* @local-only:start */
     $("psStore").textContent = lastSaveWhere === "browser" || store.where() === "browser" ? "browser" : "disk";
+    /* @local-only:end */
+/* @web-only:start
+    $("psStore").textContent = lastSaveWhere === "browser" || store.where() === "browser" ? "browser" : "cloud";
+@web-only:end */
     strip.title = s.meta.name + " · " + MODES[threadMode()].label.toLowerCase() + " · stage " + (at + 1) + "/6 " + STAGE_INFO[s.meta.stage][0] + ": " + STAGE_INFO[s.meta.stage][1] +
       (rd.hints.length ? "\nstill open here: " + rd.hints.join("; ") : "") +
       "\nhealth: " + h.level.replace("_", " ") + "\n" + h.reasons.join("\n") + "\nclick for details";
@@ -4352,7 +4473,8 @@ function renderUsage() {
 // the bar at load, after switching tier, and once a minute (a rolling window frees up on its own)
 async function refreshCompute() {
   try {
-    const r = await fetch("/api/compute?tier=" + (modelInfo().sub === "deep" ? "deep" : "core"), { cache: "no-store" });
+    if (!signedIn()) return;
+    const r = await fetch("/api/compute?tier=" + (modelInfo().sub === "deep" ? "deep" : "core"), { cache: "no-store", headers: await authHeaders() });
     if (r.ok) noteCompute((await r.json()).compute);
   } catch (e) {}   // offline: keep the last state
 }
@@ -4818,6 +4940,86 @@ document.addEventListener("keydown", e => {
 $("newChatBtn").onclick = newChat;
 setInterval(() => { if (!document.hidden && !generating && !document.querySelector(".hist-input")) renderHistory(); }, 60000);
 
+/* @web-only:start
+// web: accounts. the gate shows until there's a session; then everything loads from the account
+const LS_LAST_EMAIL = "null_last_email";
+let gateMode = "signin";
+function setGateMode(m) {
+  gateMode = m;
+  document.querySelectorAll("[data-gate]").forEach(b => b.classList.toggle("on", b.dataset.gate === m));
+  $("gateAgeRow").hidden = m !== "signup";
+  $("gateGo").textContent = m === "signup" ? "create account" : "sign in";
+  $("gatePass").autocomplete = m === "signup" ? "new-password" : "current-password";
+  $("gatePass").placeholder = m === "signup" ? "password (8+ characters)" : "password";
+  $("gateMsg").textContent = "";
+}
+function showGate(msg) { $("gate").hidden = false; if (msg) $("gateMsg").textContent = msg; setTimeout(() => $("gateEmail").focus(), 50); }
+function hideGate() { $("gate").hidden = true; }
+// another account's cached copies never show up: a different email clears this browser's caches first
+async function clearLocalCopies() {
+  try { indexedDB.deleteDatabase("null_projects"); } catch (e) {}
+  for (const k of [LS_SESSIONS, LS_MEMORY, "null_quota"]) { try { localStorage.removeItem(k); } catch (e) {} }
+}
+document.querySelectorAll("[data-gate]").forEach(b => b.onclick = () => setGateMode(b.dataset.gate));
+$("gateForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const email = $("gateEmail").value.trim(), password = $("gatePass").value;
+  if (gateMode === "signup" && !$("gateAge").checked) { $("gateMsg").textContent = "NULL is for people aged 13 and over. tick the box to confirm."; return; }
+  $("gateGo").disabled = true; $("gateMsg").textContent = gateMode === "signup" ? "creating your account..." : "signing in...";
+  let j = {};
+  try {
+    const r = await fetch("/api/auth/" + gateMode, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(gateMode === "signup" ? { email, password, age13: $("gateAge").checked } : { email, password }) });
+    j = await r.json().catch(() => ({}));
+  } catch (err) { j = { error: "can't reach null's server" }; }
+  $("gateGo").disabled = false;
+  if (j.confirm) { setGateMode("signin"); $("gateMsg").textContent = "check your inbox to confirm your email, then sign in."; return; }
+  if (!j.session) { $("gateMsg").textContent = j.error || "that didn't work. try again."; return; }
+  if (loadJSON(LS_LAST_EMAIL, "") !== j.session.email) await clearLocalCopies();
+  saveJSON(LS_LAST_EMAIL, j.session.email);
+  setSession(j.session);
+  $("gatePass").value = "";
+  hideGate();
+  webBoot();
+});
+$("signOut").onclick = async () => {
+  clearTimeout(chatTimer); await flushChats();
+  await bridgeFetch("/auth/signout", { method: "POST", body: "{}" });
+  setSession(null);
+  await clearLocalCopies();
+  location.reload();
+};
+// custom instructions live in the account (the server reads them from there for every turn)
+let ciTimer = 0;
+$("setSystem").addEventListener("input", () => {
+  clearTimeout(ciTimer);
+  ciTimer = setTimeout(() => bridgeFetch("/profile", { method: "POST", body: JSON.stringify({ customInstructions: settings.customInstructions }) }), 800);
+});
+document.addEventListener("visibilitychange", () => { if (document.hidden && signedIn()) { clearTimeout(chatTimer); flushChats(); } });
+async function webBoot() {
+  const me = await bridgeFetch("/me");
+  if (!me.ok) { if (!signedIn()) showGate(); return; }
+  $("acctHint").textContent = me.email + " \u00b7 " + (me.plan === "deep" ? "NULL Pro" : "NULL Core (free)");
+  settings.customInstructions = me.customInstructions || "";
+  $("setSystem").value = settings.customInstructions;
+  saveJSON(LS_SETTINGS, settings); updateHints();
+  if (me.compute) noteCompute(me.compute);
+  const [c, prof] = await Promise.all([bridgeFetch("/chats", { timeout: 30000 }), bridgeFetch("/profile")]);
+  if (c.ok) {
+    const loaded = sanitizeSessions(c.sessions);
+    const ids = new Set(loaded.map(x => x.id));
+    for (const x of loaded) chatSaved.set(x.id, JSON.stringify(x));
+    sessions = sessions.filter(x => !ids.has(x.id)).concat(loaded);
+    chatsLoaded = true;
+    if (sessions.length > loaded.length) queueChatSave();
+  } else toast("couldn't load your chats: " + (c.error || "try again"), "x");
+  if (prof.ok) { memories = prof.memories || []; renderMemories(); }
+  projectsBooted = false; await bootProjects();
+  renderHistory(); renderThread(); updateStorageHint(); updateMeter(); refreshCompute();
+}
+if (signedIn()) webBoot(); else showGate();
+
+@web-only:end */
 /* ================================================================
    boot (no model preload: nothing touches the cpu until you send)
    ================================================================ */

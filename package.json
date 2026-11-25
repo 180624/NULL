@@ -12,6 +12,7 @@
     "build:web": "node web/build.js"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.5.16",
     "@electron/packager": "20.3.0",
     "electron": "45.3.0"
   }
