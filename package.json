@@ -1,0 +1,17 @@
+{
+  "name": "null",
+  "productName": "NULL",
+  "version": "1.0.0",
+  "description": "NULL - the AI that remembers every decision behind your project. Native desktop window for the local helper.",
+  "private": true,
+  "main": "desktop/main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "node desktop/build.js",
+    "test": "node --test tests"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.0",
+    "electron": "45.3.0"
+  }
+}

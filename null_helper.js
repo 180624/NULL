@@ -27,7 +27,7 @@ const os = require("os");
 
 const PORT = Number(process.env.NULL_HELPER_PORT) || 41932;   // env overrides exist for tests only
 const HOST = "127.0.0.1";
-const VERSION = 7;                     // 4 = project storage · 5 = vault export · 6 = serves NULL, keys in .env, ai proxy, chats on disk · 7 = delete project, sharp icons
+const VERSION = 8;                     // 4 = project storage · 5 = vault export · 6 = serves NULL, keys in .env, ai proxy, chats on disk · 7 = delete project, sharp icons · 8 = desktop app (clean shutdown, settings on disk)
 const DIR = __dirname;
 const STATE = require("./null_state.js");   // the same engine NULL.html runs: files are validated before they're written
 const CORE = require("./null_core.js");     // provider addresses (gemini, cerebras)
@@ -38,6 +38,7 @@ const CHATS_DIR = path.join(DATA_ROOT, "chats");
 const PROFILE_FILE = path.join(DATA_ROOT, "profile.json");
 const MIGRATED_FILE = path.join(DATA_ROOT, "migrated.json");      // written once the old file:// page has moved its data over
 const PREFS_FILE = path.join(DATA_ROOT, "migration_prefs.json");  // settings from the old page, picked up once by the new one
+const SETTINGS_FILE = path.join(DATA_ROOT, "settings.json");      // the page's settings, kept on disk so they never depend on one browser's storage
 const ENV_FILE = envPath("NULL_ENV_FILE", path.join(DIR, ".env"));
 const TOKEN_DIR = envPath("NULL_TOKEN_DIR", DIR);
 const CHAT_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -509,6 +510,20 @@ function serveStatic(res, p) {
   });
 }
 
+/* ---------- the page's settings on disk (desktop app): model, think mode, persona, ui. no keys in here ---------- */
+const SETTINGS_KEYS = ["settings", "ui", "canvas"];
+function readSettings() { const v = readJson(SETTINGS_FILE, null); return v && typeof v === "object" ? v : null; }
+function saveSettings(b) {
+  const out = {};
+  for (const k of SETTINGS_KEYS) if (b && b[k] && typeof b[k] === "object" && !Array.isArray(b[k])) out[k] = b[k];
+  const text = JSON.stringify(out, null, 1);
+  if (Buffer.byteLength(text) > 512 * 1024) throw new Error("settings too large");
+  if (/gsk_|AIza|csk-|sk-or-/.test(text)) throw new Error("settings must not contain api keys");
+  fs.mkdirSync(DATA_ROOT, { recursive: true });
+  writeAtomic(SETTINGS_FILE, text);
+  return { saved: Object.keys(out) };
+}
+
 /* ---------- log (hidden process, so keep a small log file) ---------- */
 function log(msg) {
   const line = new Date().toISOString() + "  " + msg + "\n";
@@ -606,6 +621,13 @@ async function route(req, res, url) {
     catch (e) { return send(res, 400, { ok: false, error: e.message }); }
   }
   if (req.method === "GET" && p === "/profile") return send(res, 200, Object.assign({ ok: true }, readProfile()));
+  if (req.method === "GET" && p === "/settings") return send(res, 200, { ok: true, settings: readSettings() });
+  if (req.method === "POST" && p === "/settings") {
+    try { return send(res, 200, Object.assign({ ok: true }, saveSettings(await readBody(req)))); }
+    catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+  }
+  // the desktop app (or anything holding the token) asks this helper to finish its requests and exit
+  if (req.method === "POST" && p === "/shutdown") { send(res, 200, { ok: true }); return setTimeout(shutdown, 50); }
   if (req.method === "POST" && p === "/profile") {
     try { return send(res, 200, Object.assign({ ok: true }, saveProfile(await readBody(req)))); }
     catch (e) { return send(res, 400, { ok: false, error: e.message }); }
@@ -736,4 +758,22 @@ server.on("error", e => {
   process.exit(1);
 });
 
-server.listen(PORT, HOST, () => log("helper v" + VERSION + " listening on http://" + HOST + ":" + PORT));
+// clean exit: stop taking new requests, let the ones in flight finish (saves are atomic anyway), then go
+let stopping = false;
+function shutdown(why) {
+  if (stopping) return;
+  stopping = true;
+  log("helper v" + VERSION + " shutting down" + (why ? " (" + why + ")" : ""));
+  server.close(() => process.exit(0));
+  if (server.closeIdleConnections) server.closeIdleConnections();
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+// started by the desktop app: it says when to stop, and if the app itself dies the channel drops and the helper goes too
+if (process.send) {
+  process.on("message", m => { if (m === "shutdown") shutdown("the desktop app is closing"); });
+  process.on("disconnect", () => shutdown("the desktop app went away"));
+}
+server.listen(PORT, HOST, () => {
+  log("helper v" + VERSION + " listening on http://" + HOST + ":" + PORT);
+  if (process.send) process.send({ ready: true, port: PORT, version: VERSION });
+});

@@ -1559,8 +1559,8 @@ let stream = { base: 0, tokens: 0, firstAt: 0 };
 const thread = $("thread"), chat = $("chat"), promptEl = $("prompt"), actionBtn = $("actionBtn");
 const currentSession = () => sessions.find(s => s.id === currentId) || null;
 const saveSessions = () => SERVED ? queueChatSave() : saveJSON(LS_SESSIONS, sessions);
-const saveSettings = () => saveJSON(LS_SETTINGS, settings);
-const saveUI = () => saveJSON(LS_UI, ui);
+const saveSettings = () => { queueSettingsCopy(); return saveJSON(LS_SETTINGS, settings); };
+const saveUI = () => { queueSettingsCopy(); return saveJSON(LS_UI, ui); };
 
 /* ================================================================
    sidebar: search, pin, rename, delete
@@ -2174,7 +2174,7 @@ function updateCanvasPos() {
 }
 function saveCanvas(now) {
   clearTimeout(cvSaveTimer);
-  const go = () => saveJSON(LS_CANVAS, canvasState);
+  const go = () => { queueSettingsCopy(); return saveJSON(LS_CANVAS, canvasState); };
   if (now) go(); else cvSaveTimer = setTimeout(go, 500);
 }
 function toggleCanvas(force) {
@@ -3742,6 +3742,7 @@ let profileTimer = 0;
 function queueProfileSave() {
   clearTimeout(profileTimer);
   profileTimer = setTimeout(async () => {
+    profileTimer = 0;
     const r = await bridgeFetch("/profile", { method: "POST", body: JSON.stringify({ memories }) });
     if (!r.ok) toast("couldn't save memories: " + (r.error || "helper not answering"), "x");
   }, 300);
@@ -3753,9 +3754,51 @@ function applyOldPrefs(pr) {
   put(LS_SETTINGS, pr.settings); put(LS_UI, pr.ui); put(LS_CANVAS, pr.canvas);
   put(LS_GROQ_SLOTS, pr.slots); put(LS_TPM, pr.tpm); put(LS_MIGRATIONS, pr.migrations);
 }
+// settings live in this browser's storage, with a copy on disk: a fresh window (the desktop app, a new browser)
+// picks them up once instead of starting from defaults. keys are never part of them.
+const LS_SETTINGS_SYNCED = "null_settings_synced";
+var settingsCopyTimer = 0;   // var: saveSettings can run before this line during setup
+function queueSettingsCopy() {
+  if (!SERVED || !settingsSynced) return true;
+  clearTimeout(settingsCopyTimer);
+  settingsCopyTimer = setTimeout(copySettingsNow, 600);
+  return true;
+}
+var settingsSynced = false;
+async function copySettingsNow() {
+  clearTimeout(settingsCopyTimer);
+  const r = await bridgeFetch("/settings", { method: "POST", body: JSON.stringify({ settings: loadJSON(LS_SETTINGS, {}), ui: loadJSON(LS_UI, {}), canvas: loadJSON(LS_CANVAS, {}) }) });
+  return r.ok;
+}
+// everything still waiting to be written goes now (the desktop app calls this before its window closes)
+async function flushAll() {
+  if (!SERVED) return true;
+  clearTimeout(chatTimer); clearTimeout(profileTimer);
+  // a save already on its way would make flushChats return at once: wait for it, then write what's left
+  for (let i = 0; i < 60 && chatSaving; i++) await new Promise(r => setTimeout(r, 50));
+  chatAgain = false;
+  const jobs = [flushChats()];
+  if (profileTimer) jobs.push(bridgeFetch("/profile", { method: "POST", body: JSON.stringify({ memories }) }));
+  if (settingsSynced) jobs.push(copySettingsNow());
+  await Promise.all(jobs);
+  return true;
+}
+window.NULL_FLUSH = flushAll;
 async function servedBoot() {
   const pr = await bridgeFetch("/migrate/prefs");
   if (pr.ok && pr.prefs) { applyOldPrefs(pr.prefs); await bridgeFetch("/migrate/prefs/done", { method: "POST", body: "{}" }); location.reload(); return; }
+  if (!loadJSON(LS_SETTINGS_SYNCED, false)) {
+    // this storage has never synced: take the disk copy if there is one, otherwise give the disk this one
+    const st = await bridgeFetch("/settings");
+    saveJSON(LS_SETTINGS_SYNCED, true);
+    if (st.ok && st.settings) {
+      const put = (key, v) => { if (v && typeof v === "object") saveJSON(key, v); };
+      put(LS_SETTINGS, st.settings.settings); put(LS_UI, st.settings.ui); put(LS_CANVAS, st.settings.canvas);
+      location.reload(); return;
+    }
+    settingsSynced = true; copySettingsNow();
+  }
+  settingsSynced = true;
   const [k, c, prof] = await Promise.all([bridgeFetch("/keys"), bridgeFetch("/chats", { timeout: 30000 }), bridgeFetch("/profile")]);
   if (k.ok) applyKeyInfo(k);
   if (c.ok) {

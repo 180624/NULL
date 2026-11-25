@@ -399,11 +399,34 @@ Open it by clicking the header strip. Every human action in it is one new versio
 | **FULL STATE** | The full digest, collapsed |
 | **PATCH LOG** | Now shows each entry's mode |
 
+**Desktop app (added 2026-11-25, replaces the Edge `--app` window)**
+
+- **What it is.** NULL runs in its own Electron window: `desktop/main.js`, `electron@45.3.0`, built with `@electron/packager@20.3.0`. Both are dev dependencies; `node_modules/` and `dist/` are git-ignored.
+- **The exe.** `npm run build` makes `dist\NULL-win32-x64\NULL.exe`.
+  - It carries only `desktop/main.js` and `package.json`.
+  - It finds the NULL folder two levels up, so data, `.env` and the app files never move.
+  - Desktop and taskbar shortcuts open it directly. The previous shortcuts are in `shortcut-backup\`.
+  - `Launch_NULL.vbs` only opens the desktop app: `NULL.exe`, or Electron from `node_modules`. It never opens a browser.
+- **The window:**
+  - background `#0a0a0a`, dark title bar (`nativeTheme` dark), no menu, `null_v2.ico`
+  - one instance at a time
+  - only NULL's own pages load in it; web links open in the default browser
+  - sandboxed, with context isolation
+- **Helper lifecycle:**
+  - **On launch:** any helper already on the port is replaced. A v8+ helper is asked via `POST /shutdown`; an older one is ended by process (only `node.exe` running `null_helper.js`).
+  - **Running:** the app starts its own helper with `fork` on Electron's built-in Node (`ELECTRON_RUN_AS_NODE`), so no `node.exe` is needed. The helper sends `{ ready }` over IPC.
+  - **On close:** the page writes everything still pending (`window.NULL_FLUSH`), then the app sends `shutdown`. The helper finishes in-flight requests and exits.
+  - **If the app dies,** the IPC channel drops and the helper exits by itself.
+- **Settings on disk (helper v8).** `data/settings.json` holds a copy of the page's settings, UI and canvas preferences; the helper refuses anything that looks like an API key.
+  - A browser storage that has never synced takes this copy once. Otherwise it gives the disk its own.
+  - So a new window, like the desktop app, keeps your preferences.
+- **Test-only overrides:** `NULL_HOME`, `NULL_USER_DATA`.
+
 **Phase 6 wiring (security and storage)**
 
-- **How NULL opens.** `Launch_NULL.vbs` starts the helper, then reads the public `/status`.
-  - Once helper v6+ reports `migrated: true`, it opens `http://127.0.0.1:41932/`.
-  - Until then it opens the old `file://` page.
+- **How NULL opens (before the desktop app).** `Launch_NULL.vbs` started the helper, then read the public `/status`.
+  - Once helper v6+ reported `migrated: true`, it opened `http://127.0.0.1:41932/`.
+  - Until then it opened the old `file://` page.
 - **The one-time move.** The old page sees helper v6 and does this once:
   1. archives the pre-refactor Roblox chats, as in Phase 1
   2. pushes any browser-only project copies to disk

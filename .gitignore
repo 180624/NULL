@@ -27,3 +27,8 @@ node_modules/
 .DS_Store
 Thumbs.db
 desktop.ini
+dist/
+out/
+*.asar
+npm-debug.log*
+shortcut-backup/
