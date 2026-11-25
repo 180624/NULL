@@ -218,6 +218,17 @@ kbd { font-family: var(--mono); font-size: 10px; color: #575757; border: 1px sol
 .pd-vd ul { list-style: none; font: 11.5px/1.6 var(--mono); color: #bdbdbd; overflow-wrap: anywhere; }
 .pd-state summary { cursor: pointer; font-family: var(--mono); font-size: 10.5px; letter-spacing: .2em; color: #666; margin-bottom: 8px; }
 .pd-state summary:hover { color: #bbb; }
+/* phase 6: memory suggestions and vault notes waiting for a click */
+.mem-ideas { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.mem-idea, .step.ask { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 10px; border: 1px solid #222; border-radius: 9px; background: #0a0a0a; font-size: 12.5px; color: #cfcfcf; }
+.mem-idea .mi-k, .step.ask .ic { font-family: var(--mono); font-size: 10px; letter-spacing: .14em; color: #777; }
+.mem-idea .mi-t, .step.ask .tx { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.mem-idea.done { border-style: dashed; color: #8a8a8a; }
+.mem-idea.skipped { opacity: .5; }
+.step.ask details { flex-basis: 100%; }
+.step.ask summary { cursor: pointer; font-family: var(--mono); font-size: 10.5px; color: #666; }
+.step.ask pre { white-space: pre-wrap; font: 11.5px/1.5 var(--mono); color: #aaa; max-height: 200px; overflow: auto; margin-top: 6px; }
+.step.skip { opacity: .5; }
 /* mode picker in the + menu (project threads only) */
 .pm-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin: 0 4px 4px; padding: 3px; border-radius: 10px; border: 1px solid #1e1e1e; background: #080808; }
 .pm-modes[hidden], .pm-sec[hidden] { display: none; }
@@ -883,7 +894,7 @@ main { container-type: inline-size; container-name: main; }
           <input type="password" id="setGroq" placeholder="gsk_..." autocomplete="off" spellcheck="false">
           <button class="btn sm" id="groqShow" type="button">show</button>
         </div>
-        <div class="field-hint">null runs on groq, so this is required. free key at <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com</a>. kept in this browser's local storage; your messages are sent to groq.</div>
+        <div class="field-hint">null runs on groq, so this is required. free key at <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com</a>. <span data-keywhere>kept in this browser's local storage</span>; your messages are sent to groq.</div>
       </div>
       <div class="field">
         <div class="field-row"><label for="setTemp">temperature</label><span class="val" id="tempVal"></span></div>
@@ -900,7 +911,7 @@ main { container-type: inline-size; container-name: main; }
     </section>
     <section>
       <div class="sec-title"><h4>BACKUP PROVIDERS</h4><span class="val" id="backupVal">off</span></div>
-      <div class="field-hint" style="margin:-2px 0 12px">free and optional. groq answers first. code work (scripts, fixes, code files) moves here as soon as groq's main and max are rate-limited, so the small flash model never writes code; plain chat only comes here when all of groq is out. once a key is saved you can also pick it by hand in the + menu. keys stay in this browser's local storage.</div>
+      <div class="field-hint" style="margin:-2px 0 12px">free and optional. groq answers first. code work (scripts, fixes, code files) moves here as soon as groq's main and max are rate-limited, so the small flash model never writes code; plain chat only comes here when all of groq is out. once a key is saved you can also pick it by hand in the + menu. <span data-keywhere>keys stay in this browser's local storage</span>.</div>
       <div class="field">
         <div class="field-row"><label for="setGemini">google ai studio key (gemini)</label><span class="val" id="geminiVal">not set</span></div>
         <div class="key-row">
@@ -1021,8 +1032,14 @@ function applySlot(slot, api, available) {
 })();
 const MAX_REPLY = 4096;               // max_tokens per reply
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+// phase 6: when the local helper serves this page (http://127.0.0.1:41932/), api keys live in E:\NULL\.env and every
+// ai call goes through the helper, which adds the key. the page only learns whether a key is set and its last 4 characters.
+// opened the old way (file://), the page moves its data to the helper once and switches over.
+const SERVED = window.NULL_SERVED === true;
+const ON_HELPER = "(on the helper)";   // stands in for a key the page never sees
+let keyInfo = { groq: { set: false, last4: "" }, gemini: { set: false, last4: "" }, cerebras: { set: false, last4: "" }, customKey: { set: false, last4: "" }, customUrl: "", customModel: "" };
 const LS_GROQ = "null_groq_key";
-let groqKey = (() => { try { return localStorage.getItem(LS_GROQ) || ""; } catch (e) { return ""; } })();
+let groqKey = SERVED ? "" : (() => { try { return localStorage.getItem(LS_GROQ) || ""; } catch (e) { return ""; } })();
 const cooldownUntil = {};             // api id -> ms timestamp; skipped while cooling (rate limited / missing)
 
 /* persistent memory: facts survive every new session. null adds them with a hidden [[MEMORY: ...]] tag,
@@ -1033,7 +1050,7 @@ function loadMemories() {
   memories = (Array.isArray(raw) ? raw : []).filter(m => m && typeof m.text === "string" && m.text.trim())
     .map(m => ({ id: String(m.id || uid()), text: m.text.trim().slice(0, 200), source: m.source === "auto" ? "auto" : "manual", created: m.created || Date.now() }));
 }
-const saveMemories = () => saveJSON(LS_MEMORY, memories);
+const saveMemories = () => SERVED ? queueProfileSave() : saveJSON(LS_MEMORY, memories);
 const memKey = t => t.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
 // add a fact unless it is already known; a more detailed version replaces a shorter one it contains
 function addMemory(text, source) {
@@ -1478,7 +1495,7 @@ function sanitizeSessions(list) {
     return out;
   });
 }
-let sessions = sanitizeSessions(loadJSON(LS_SESSIONS, []));
+let sessions = SERVED ? [] : sanitizeSessions(loadJSON(LS_SESSIONS, []));   // served: loaded from disk at boot
 let ui = Object.assign({ sideCollapsed: false, canvasOpen: false, mode: null }, loadJSON(LS_UI, {}));
 delete ui.mode;   // modes belong to project threads now (phase 4), not to the whole app
 let canvasState = Object.assign({ text: "", lang: "lua", name: "scratch" }, loadJSON(LS_CANVAS, {}));
@@ -1492,7 +1509,7 @@ let stream = { base: 0, tokens: 0, firstAt: 0 };
 
 const thread = $("thread"), chat = $("chat"), promptEl = $("prompt"), actionBtn = $("actionBtn");
 const currentSession = () => sessions.find(s => s.id === currentId) || null;
-const saveSessions = () => saveJSON(LS_SESSIONS, sessions);
+const saveSessions = () => SERVED ? queueChatSave() : saveJSON(LS_SESSIONS, sessions);
 const saveSettings = () => saveJSON(LS_SETTINGS, settings);
 const saveUI = () => saveJSON(LS_UI, ui);
 
@@ -1717,6 +1734,7 @@ function buildMsg(m, i) {
     md.innerHTML = MD.render(m.content);
     el.appendChild(md);
     if (m.actions && m.actions.length) el.appendChild(renderSteps(m.actions));
+    if (m.memIdeas && m.memIdeas.length) el.appendChild(renderMemIdeas(m.memIdeas));
     if (m.patch) el.appendChild(renderPatch(m, i));
     const meta = [];
     if (m.stopped) meta.push("stopped");
@@ -1782,6 +1800,8 @@ thread.addEventListener("click", async e => {
   else if (act === "edit-cancel") pendingEditCancel();
   else if (act === "edit-save") commitEdit();
   else if (act === "regen") regenerate();
+  else if ((act === "mem-save" || act === "mem-skip") && s && s.messages[i]) decideMemory(s, i, Number(btn.dataset.k), act === "mem-save");
+  else if ((act === "vault-save" || act === "vault-skip") && s && s.messages[i]) decideVaultWrite(s, i, Number(btn.dataset.k), act === "vault-save");
   else if (act === "patch-selected" || act === "patch-all" || act === "patch-reject") {
     const card = btn.closest(".patch");
     if (card) decidePatch(Number(card.dataset.i), act.slice(6));
@@ -2264,6 +2284,10 @@ function addCaret(md) {
 
 /* null needs a groq key: nudge to the field instead of sending into a 401 */
 function cloudReady() {
+  if (!SERVED && loadJSON(LS_MIGRATIONS, {}).movedToHelper) {
+    toast("null now runs from the local helper. open it from the NULL shortcut.", "x");
+    return false;
+  }
   if (groqKey) return true;
   toast("null needs a groq api key. paste it in settings.", "x");
   openDrawer();
@@ -2411,15 +2435,14 @@ async function generate(s, step) {
   // past the step cap, any further action tags are ignored (and stripped), so the loop always ends
   const actions = vaultOn && step <= ACTION_MAX_STEPS && !aborted && !error ? CORE.parseActions(rawReply, { vault: true }) : [];
   // save what null decided to remember (only from finished replies, not stopped ones)
-  let memAdded = 0;
-  if (!aborted && !error) for (const f of stripped.facts) if (addMemory(f, "auto")) memAdded++;
-  if (memAdded) { renderMemories(); toast("Memory updated", "save"); }
+  // phase 6: null only suggests memories. you save each one with a click under the reply
+  const memIdeas = !aborted && !error ? memoryIdeas(stripped.facts) : [];
   const hasBatch = projOn && !aborted && !error && /\[\[\s*STATE_PATCH_BATCH/i.test(rawReply);
-  if (reply.trim() || actions.length || hasBatch) {
+  if (reply.trim() || actions.length || hasBatch || memIdeas.length) {
     const m = { role: "assistant", content: reply, model: (final && final.model ? final.model : usedModel).label };
     if (hasBatch) { m.id = "m_" + uid(); m.patch = await makePatch(rawReply, m, modeOf(s)); }
     if (actions.length) m.actions = actions.map(a => ({ type: a.type || "?", path: a.path || a.parent || a.title || a.query || a.file || "", state: "run", message: "" }));
-    if (memAdded) m.memory = memAdded;
+    if (memIdeas.length) m.memIdeas = memIdeas.map(t => ({ text: t, state: "ask" }));
     if (thought) m.thought = thought;
     if (aborted) m.stopped = true;
     if (final && final.doneReason === "length") m.truncated = true;
@@ -2540,7 +2563,7 @@ async function streamGroq(picked, messages, signal, onPiece, opts) {
     let status = 0, err = "", retryAfter = 0;
     for (let tryNo = 0; tryNo < 2; tryNo++) {
       try {
-        res = await fetch(GROQ_URL, { method: "POST", signal, headers: { "Content-Type": "application/json", "Authorization": "Bearer " + groqKey }, body: JSON.stringify(body) });
+        res = await fetch(SERVED ? "/ai/groq/chat/completions" : GROQ_URL, { method: "POST", signal, headers: aiHeaders(groqKey), body: JSON.stringify(body) });
       } catch (e) {
         if (e.name === "AbortError") throw e;
         res = null; status = 0; err = "network"; break;   // groq unreachable
@@ -2612,7 +2635,7 @@ async function streamGroq(picked, messages, signal, onPiece, opts) {
    plain chat: only once groq itself is out. code work (scripts, fixes, code files): as soon as groq's main and
    max can't answer, so flash (8b / 20b) never writes code while a smart backup is set up. */
 const LS_BACKUP = "null_backup";
-let backup = Object.assign({ geminiKey: "", cerebrasKey: "", compatUrl: "", compatKey: "", compatModel: "" }, loadJSON(LS_BACKUP, {}));
+let backup = Object.assign({ geminiKey: "", cerebrasKey: "", compatUrl: "", compatKey: "", compatModel: "" }, SERVED ? {} : loadJSON(LS_BACKUP, {}));
 // earlier builds kept gemini in the custom endpoint: move it to its own field
 if (!backup.geminiKey && backup.compatKey && /generativelanguage\.googleapis/i.test(backup.compatUrl || "")) {
   backup.geminiKey = backup.compatKey; backup.compatUrl = ""; backup.compatKey = ""; backup.compatModel = "";
@@ -2639,7 +2662,7 @@ function backupProviders(hasImages, prefer) {
 async function cerebrasModels(p, signal) {
   if (cerebrasIds) return cerebrasIds;
   try {
-    const r = await fetch(p.base + "/models", { headers: { "Authorization": "Bearer " + p.key }, signal, cache: "no-store" });
+    const r = await fetch(aiUrl(p, "models"), { headers: aiHeaders(p.key), signal, cache: "no-store" });
     if (r.ok) cerebrasIds = ((await r.json()).data || []).map(m => m.id);
   } catch (e) { if (e.name === "AbortError") throw e; }
   return cerebrasIds || [];
@@ -2671,7 +2694,7 @@ async function streamBackup(messages, signal, onPiece, opts, why, prefer) {
       let res = null, status = 0, detail = "";
       for (let tryNo = 0; tryNo < 2; tryNo++) {
         try {
-          res = await fetch(p.base + "/chat/completions", { method: "POST", signal, headers: { "Content-Type": "application/json", "Authorization": "Bearer " + p.key }, body: JSON.stringify(body) });
+          res = await fetch(aiUrl(p, "chat/completions"), { method: "POST", signal, headers: aiHeaders(p.key), body: JSON.stringify(body) });
         } catch (e) { if (e.name === "AbortError") throw e; res = null; status = 0; detail = "unreachable"; break; }
         if (res.ok) break;
         status = res.status;
@@ -2699,7 +2722,7 @@ async function streamBackup(messages, signal, onPiece, opts, why, prefer) {
    local helper (null_helper.js on 127.0.0.1:41932): obsidian vault + one-time chat archive.
    optional: without it null still chats, only vault features are off.
    ================================================================ */
-const BRIDGE = "http://127.0.0.1:41932";
+const BRIDGE = SERVED ? "" : "http://127.0.0.1:41932";   // served: the helper is this page's own origin
 const BRIDGE_TOKEN = window.NULL_BRIDGE_TOKEN || "";
 let vaultContext = "";
 let actionAbort = false;
@@ -2809,6 +2832,7 @@ async function checkHelper() {
     await refreshVault();
     if (!vault.configured && settings.vaultPath) await setVaultPath(settings.vaultPath, true);
     else if (!vault.configured) await autoDetectVault();
+    if (!SERVED && helper.version >= 6) { await archiveLegacyChats(); moveToHelper(); }
     archiveLegacyChats();
     // projects: the disk copy becomes available (a browser-only change gets pushed to disk here)
     if (projectsBooted) { reloadActiveProject(); refreshProjectList(); }
@@ -2828,6 +2852,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) chec
 const LS_MIGRATIONS = "null_migrations";
 let archiving = false;
 async function archiveLegacyChats() {
+  if (SERVED) return;   // that was the old file:// page's job, done before it moved over
   const done = loadJSON(LS_MIGRATIONS, {});
   if (done.robloxArchive || archiving) return;
   const legacy = sessions.filter(s => !s.projectId);   // project threads are never part of the old-chat archive
@@ -2853,7 +2878,9 @@ const stepVerb = { vault_write: "save note", vault_search: "search vault", vault
 function renderSteps(actions) {
   const box = document.createElement("div");
   box.className = "steps";
-  for (const a of actions) {
+  actions.forEach((a, k) => {
+    if (a.state === "ask" && a.write) { box.appendChild(renderVaultAsk(a, k)); return; }
+    if (a.state === "skip") { const r = document.createElement("div"); r.className = "step skip"; r.innerHTML = '<span class="ic">\u2013</span><span class="tx"></span>'; r.querySelector(".tx").textContent = "not saved to obsidian: " + a.path; box.appendChild(r); return; }
     const row = document.createElement("div");
     row.className = "step " + (a.state === "ok" ? "ok" : a.state === "fail" ? "fail" : "run");
     const ic = a.state === "ok" ? "✓" : a.state === "fail" ? "✗" : "•";
@@ -2863,8 +2890,20 @@ function renderSteps(actions) {
     row.querySelector(".tx").textContent = label;
     row.title = label;
     box.appendChild(row);
-  }
+  });
   return box;
+}
+// a note null wants to write: shown with its text, saved only when you click
+function renderVaultAsk(a, k) {
+  const row = document.createElement("div");
+  row.className = "step ask";
+  row.innerHTML = '<span class="ic">OBSIDIAN</span><span class="tx"></span>' +
+    '<button class="btn sm solid" type="button" data-act="vault-save" data-k="' + k + '">save note</button>' +
+    '<button class="btn sm" type="button" data-act="vault-skip" data-k="' + k + '">skip</button><details><summary>show the note</summary><pre></pre></details>';
+  const w = a.write;
+  row.querySelector(".tx").textContent = "save \u201c" + (w.folder ? w.folder + "/" : "") + w.title + "\u201d to your vault? (appends if it exists)";
+  row.querySelector("pre").textContent = String(w.content || "").slice(0, 4000);
+  return row;
 }
 
 // obsidian actions go straight to the helper's vault endpoints
@@ -2905,6 +2944,14 @@ async function runVaultStep(s, m, msgEl, actions, step) {
     const a = actions[k], view = m.actions[k];
     if (actionAbort) { view.state = "fail"; view.message = "stopped"; continue; }
     const bad = CORE.validateAction(a);
+    // phase 6: writing to your vault waits for your click (reads still run on their own)
+    if (!bad && a.type === "vault_write") {
+      view.state = "ask"; view.message = "";
+      view.write = { title: String(a.title || ""), folder: String(a.folder || ""), content: String(a.content || "") };
+      paintSteps();
+      report.push("\u2026 vault_write " + view.write.title + ": shown to the user, saved only if they click save");
+      continue;
+    }
     const r = bad ? { ok: false, message: bad } : await runVaultAction(a);
     view.state = r.ok ? "ok" : "fail";
     view.message = r.message || "";
@@ -3458,6 +3505,209 @@ thread.addEventListener("change", e => {
   saveSessions();
 });
 
+/* ================================================================
+   phase 6: served by the helper. keys on the helper, chats and memories on disk.
+   ================================================================ */
+// headers and addresses for an ai call: through the helper when served, straight to the provider otherwise
+const aiHeaders = key => SERVED ? { "Content-Type": "application/json", "X-Null-Token": BRIDGE_TOKEN } : { "Content-Type": "application/json", "Authorization": "Bearer " + key };
+const aiUrl = (p, path) => SERVED ? "/ai/" + p.id + "/" + path : p.base + "/" + path;
+function applyKeyInfo(k) {
+  keyInfo = { groq: k.groq, gemini: k.gemini, cerebras: k.cerebras, customKey: k.customKey, customUrl: k.customUrl || "", customModel: k.customModel || "" };
+  groqKey = keyInfo.groq.set ? ON_HELPER : "";
+  backup.geminiKey = keyInfo.gemini.set ? ON_HELPER : "";
+  backup.cerebrasKey = keyInfo.cerebras.set ? ON_HELPER : "";
+  backup.compatKey = keyInfo.customKey.set ? ON_HELPER : "";
+  backup.compatUrl = keyInfo.customUrl; backup.compatModel = keyInfo.customModel;
+  cerebrasIds = null;
+  renderGroqKey(); renderBackup(); renderModelSwitch(); renderStatus(); renderServedKeyFields();
+}
+const lastFour = (field, local) => SERVED ? (keyInfo[field] && keyInfo[field].last4) || "" : String(local || "").slice(-4);
+
+// settings fields when served: what you type goes to the helper (E:\NULL\.env) after a pause, then the field empties.
+// the button next to a saved key removes it (two clicks).
+const SERVED_KEY_FIELDS = { setGroq: "groq", setGemini: "gemini", setCerebras: "cerebras", setCompatKey: "customKey", setCompatUrl: "customUrl", setCompatModel: "customModel" };
+const keyButton = id => id === "setGroq" ? $("groqShow") : document.querySelector('[data-show="' + id + '"]');
+let keyArm = null;
+function renderServedKeyFields() {
+  if (!SERVED) return;
+  for (const [id, field] of Object.entries(SERVED_KEY_FIELDS)) {
+    const inp = $(id), info = keyInfo[field];
+    if (field === "customUrl" || field === "customModel") { if (document.activeElement !== inp) inp.value = info || ""; continue; }
+    inp.placeholder = info.set ? "saved on this pc \u00b7 ends in " + info.last4 + " \u00b7 type to replace" : inp.dataset.ph || inp.placeholder;
+    const b = keyButton(id);
+    if (b && !inp.value) b.textContent = info.set ? (keyArm === id ? "sure?" : "remove") : "show";
+  }
+}
+async function saveServedKey(field, value, inp) {
+  const r = await bridgeFetch("/keys", { method: "POST", body: JSON.stringify({ [field]: value }) });
+  if (!r.ok) { toast(r.error || "couldn't save that", "x"); return; }
+  if (inp && field !== "customUrl" && field !== "customModel") inp.value = "";
+  applyKeyInfo(r);
+  toast(value ? (field === "customUrl" || field === "customModel" ? "saved" : "key saved in E:\\NULL\\.env") : "removed", value ? "save" : "x");
+  if (field === "groq" && value) verifyModels();
+}
+function initServedKeys() {
+  document.querySelectorAll("[data-keywhere]").forEach(x => x.textContent = "saved in E:\\NULL\\.env by the local helper, never sent back to this page");
+  for (const [id, field] of Object.entries(SERVED_KEY_FIELDS)) {
+    const inp = $(id);
+    inp.dataset.ph = inp.placeholder;
+    inp.value = "";
+    let t = 0;
+    inp.addEventListener("input", () => {
+      keyArm = null;
+      const b = keyButton(id);
+      if (b && inp.value) b.textContent = inp.type === "password" ? "show" : "hide";
+      clearTimeout(t);
+      const v = inp.value.trim();
+      const plain = field === "customUrl" || field === "customModel";
+      if (!v && !plain) { renderServedKeyFields(); return; }
+      t = setTimeout(() => saveServedKey(field, v, inp), 900);
+    });
+    const b = keyButton(id);
+    if (!b) continue;
+    b.onclick = () => {
+      if (!inp.value && keyInfo[field] && keyInfo[field].set) {
+        if (keyArm !== id) { keyArm = id; renderServedKeyFields(); return; }
+        keyArm = null; saveServedKey(field, "", inp); return;
+      }
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password"; b.textContent = show ? "hide" : "show";
+    };
+  }
+  renderServedKeyFields();
+}
+
+// chats: only the ones that changed are written, each to its own file in E:\NULL\data\chats\
+const chatSaved = new Map();   // id -> the json last written
+let chatsLoaded = false, chatTimer = 0, chatSaving = false, chatAgain = false;
+function queueChatSave() { clearTimeout(chatTimer); chatTimer = setTimeout(flushChats, 350); return true; }
+async function flushChats() {
+  if (!chatsLoaded) return;
+  if (chatSaving) { chatAgain = true; return; }
+  const put = [], now = new Map();
+  for (const x of sessions) { const j = JSON.stringify(x); now.set(x.id, j); if (chatSaved.get(x.id) !== j) put.push(x); }
+  const remove = [...chatSaved.keys()].filter(id => !now.has(id));
+  if (!put.length && !remove.length) return;
+  chatSaving = true;
+  const r = await bridgeFetch("/chats", { method: "POST", body: JSON.stringify({ put, remove }), timeout: 30000 });
+  chatSaving = false;
+  if (r.ok) { for (const x of put) chatSaved.set(x.id, now.get(x.id)); for (const id of remove) chatSaved.delete(id); }
+  else toast("couldn't save chats to disk: " + (r.error || "helper not answering") + ". they're kept in this window.", "x");
+  if (chatAgain) { chatAgain = false; queueChatSave(); }
+}
+document.addEventListener("visibilitychange", () => { if (SERVED && document.hidden) { clearTimeout(chatTimer); flushChats(); } });
+let profileTimer = 0;
+function queueProfileSave() {
+  clearTimeout(profileTimer);
+  profileTimer = setTimeout(async () => {
+    const r = await bridgeFetch("/profile", { method: "POST", body: JSON.stringify({ memories }) });
+    if (!r.ok) toast("couldn't save memories: " + (r.error || "helper not answering"), "x");
+  }, 300);
+  return true;
+}
+// the old page's settings arrive once, then the page reloads with them
+function applyOldPrefs(pr) {
+  const put = (key, v) => { if (v && typeof v === "object") saveJSON(key, v); };
+  put(LS_SETTINGS, pr.settings); put(LS_UI, pr.ui); put(LS_CANVAS, pr.canvas);
+  put(LS_GROQ_SLOTS, pr.slots); put(LS_TPM, pr.tpm); put(LS_MIGRATIONS, pr.migrations);
+}
+async function servedBoot() {
+  const pr = await bridgeFetch("/migrate/prefs");
+  if (pr.ok && pr.prefs) { applyOldPrefs(pr.prefs); await bridgeFetch("/migrate/prefs/done", { method: "POST", body: "{}" }); location.reload(); return; }
+  const [k, c, prof] = await Promise.all([bridgeFetch("/keys"), bridgeFetch("/chats", { timeout: 30000 }), bridgeFetch("/profile")]);
+  if (k.ok) applyKeyInfo(k);
+  if (c.ok) {
+    const loaded = sanitizeSessions(c.sessions);
+    const ids = new Set(loaded.map(x => x.id));
+    for (const x of loaded) chatSaved.set(x.id, JSON.stringify(x));
+    sessions = sessions.filter(x => !ids.has(x.id)).concat(loaded);   // anything started before the load finished stays
+    chatsLoaded = true;
+    if (sessions.length > loaded.length) queueChatSave();
+  } else toast("couldn't load chats from disk: " + (c.error || "helper not answering"), "x");
+  if (prof.ok) { memories = prof.memories; renderMemories(); }
+  renderHistory(); renderThread(); updateStorageHint(); updateMeter();
+  verifyModels(true);
+}
+
+// the old file:// page: hand everything to the helper once, drop the keys from this shared storage, switch over
+let movingOver = false;
+async function moveToHelper() {
+  if (SERVED || movingOver) return;
+  movingOver = true;
+  const st = await bridgeFetch("/status");
+  if (!st.migrated) {
+    toast("moving null to the local helper...", "save");
+    for (const pj of await store.list()) await store.load(pj.id);   // a browser-only or newer project copy goes to disk first
+    const okId = id => /^[A-Za-z0-9_-]{1,64}$/.test(String(id));
+    const payload = {
+      keys: { groq: groqKey, gemini: backup.geminiKey, cerebras: backup.cerebrasKey, customKey: backup.compatKey, customUrl: backup.compatUrl, customModel: backup.compatModel },
+      sessions: sessions.map(x => okId(x.id) ? x : Object.assign({}, x, { id: uid() })),
+      memories,
+      prefs: { settings, ui, canvas: canvasState, slots: loadJSON(LS_GROQ_SLOTS, null), tpm: loadJSON(LS_TPM, null), migrations: loadJSON(LS_MIGRATIONS, null) }
+    };
+    const r = await bridgeFetch("/migrate", { method: "POST", body: JSON.stringify(payload), timeout: 60000 });
+    if (!r.ok && r.status !== 409) { movingOver = false; toast("couldn't move to the helper (" + (r.error || "unknown") + "). nothing changed here.", "x"); return; }
+  }
+  // the keys leave file:// storage for good: any local page opened in edge could read them here
+  try { localStorage.removeItem(LS_GROQ); localStorage.removeItem(LS_BACKUP); } catch (e) {}
+  const done = loadJSON(LS_MIGRATIONS, {}); done.movedToHelper = Date.now(); saveJSON(LS_MIGRATIONS, done);
+  location.replace("http://127.0.0.1:41932/");
+}
+
+// memory suggestions: cleaned, not junk, not already known
+function memoryIdeas(facts) {
+  const out = [];
+  for (const f of facts || []) {
+    const t = String(f || "").replace(/\s+/g, " ").trim().replace(/^[-*\s]+/, "").slice(0, 200);
+    const k = memKey(t);
+    if (t.length < 8 || MEMORY_JUNK.test(k)) continue;
+    if (memories.some(m => { const mk = memKey(m.text); return mk === k || mk.includes(k); })) continue;
+    if (out.some(x => memKey(x) === k)) continue;
+    out.push(t);
+  }
+  return out;
+}
+function renderMemIdeas(ideas) {
+  const box = document.createElement("div");
+  box.className = "mem-ideas";
+  ideas.forEach((idea, k) => {
+    const row = document.createElement("div");
+    row.className = "mem-idea" + (idea.state === "saved" ? " done" : idea.state === "skipped" ? " done skipped" : "");
+    row.innerHTML = '<span class="mi-k"></span><span class="mi-t"></span>' + (idea.state === "ask"
+      ? '<button class="btn sm solid" type="button" data-act="mem-save" data-k="' + k + '">remember</button><button class="btn sm" type="button" data-act="mem-skip" data-k="' + k + '">skip</button>' : "");
+    row.querySelector(".mi-k").textContent = idea.state === "saved" ? "\u2713 REMEMBERED" : idea.state === "skipped" ? "NOT SAVED" : "REMEMBER?";
+    row.querySelector(".mi-t").textContent = idea.text;
+    box.appendChild(row);
+  });
+  return box;
+}
+function repaintMsgPart(i, sel, el) {
+  const msgEl = thread.querySelector('.msg[data-i="' + i + '"]');
+  const old = msgEl && msgEl.querySelector(sel);
+  if (old) old.replaceWith(el);
+}
+function decideMemory(s, i, k, save) {
+  const m = s.messages[i], idea = m.memIdeas && m.memIdeas[k];
+  if (!idea || idea.state !== "ask") return;
+  if (save) { addMemory(idea.text, "auto"); renderMemories(); toast("remembered", "save"); }
+  idea.state = save ? "saved" : "skipped";
+  saveSessions();
+  repaintMsgPart(i, ".mem-ideas", renderMemIdeas(m.memIdeas));
+}
+async function decideVaultWrite(s, i, k, save) {
+  const m = s.messages[i], view = m.actions && m.actions[k];
+  if (!view || view.state !== "ask" || !view.write) return;
+  if (!save) { view.state = "skip"; }
+  else {
+    view.state = "run"; repaintMsgPart(i, ".steps", renderSteps(m.actions));
+    const r = await runVaultAction(Object.assign({ type: "vault_write" }, view.write));
+    view.state = r.ok ? "ok" : "fail"; view.message = r.message || "";
+    if (r.ok) toast(r.message, "save"); else toast(r.message || "couldn't save the note", "x");
+  }
+  saveSessions();
+  repaintMsgPart(i, ".steps", renderSteps(m.actions));
+}
+
 /* ---- vision: image turns go to llama 4 (scout first, maverick as backup) ---- */
 const VISION_CANDIDATES = CORE.VISION_CANDIDATES;
 function visionPool() {
@@ -3494,7 +3744,7 @@ function reslot(slot) {
 async function verifyModels(quiet) {
   if (!groqKey) return;
   try {
-    const r = await fetch("https://api.groq.com/openai/v1/models", { headers: { "Authorization": "Bearer " + groqKey }, cache: "no-store" });
+    const r = await fetch(SERVED ? "/ai/groq/models" : "https://api.groq.com/openai/v1/models", { headers: aiHeaders(groqKey), cache: "no-store" });
     if (!r.ok) return;
     const j = await r.json();
     const ids = new Set((j.data || []).filter(m => m.active !== false && m.id).map(m => m.id));
@@ -3628,9 +3878,10 @@ function setThink(v) {
 }
 /* groq key: password field, saved to its own localStorage key (never part of chat exports) */
 function renderGroqKey() {
-  $("groqVal").textContent = groqKey ? "saved · ••••" + groqKey.slice(-4) : "not set";
+  $("groqVal").textContent = groqKey ? "saved · ••••" + lastFour("groq", groqKey) : "not set";
 }
 function initGroqKey() {
+  if (SERVED) { initServedKeys(); renderGroqKey(); return; }
   const inp = $("setGroq");
   inp.value = groqKey;
   let t = 0;
@@ -3651,12 +3902,13 @@ function initGroqKey() {
 /* backup providers (settings): own localStorage key, never part of exports, only used when groq is out */
 function renderBackup() {
   const g = !!backup.geminiKey, c = !!backup.cerebrasKey, base = compatBase(backup.compatUrl), o = !!(backup.compatKey && /^https:\/\//i.test(base) && compatModelFor(base));
-  $("geminiVal").textContent = g ? "saved · ••••" + backup.geminiKey.slice(-4) : "not set";
-  $("cerebrasVal").textContent = c ? "saved · ••••" + backup.cerebrasKey.slice(-4) : "not set";
+  $("geminiVal").textContent = g ? "saved · ••••" + lastFour("gemini", backup.geminiKey) : "not set";
+  $("cerebrasVal").textContent = c ? "saved · ••••" + lastFour("cerebras", backup.cerebrasKey) : "not set";
   $("compatVal").textContent = o ? compatName(base) + " · " + compatModelFor(base) : backup.compatKey && !/^https:\/\//i.test(base) ? "needs an https url" : backup.compatKey ? "set a model" : "not set";
   $("backupVal").textContent = g || c || o ? "armed · " + [g && "gemini", c && "cerebras", o && compatName(base)].filter(Boolean).join(" + ") : "off";
 }
 function initBackup() {
+  if (SERVED) { renderBackup(); return; }   // served: initServedKeys handles these fields
   const fields = { setGemini: "geminiKey", setCerebras: "cerebrasKey", setCompatUrl: "compatUrl", setCompatKey: "compatKey", setCompatModel: "compatModel" };
   let t = 0;
   for (const [id, key] of Object.entries(fields)) {
@@ -3704,6 +3956,7 @@ function updateHints() {
   updateMeter();
 }
 function updateStorageHint() {
+  if (SERVED) { $("storageHint").textContent = sessions.length + (sessions.length === 1 ? " chat" : " chats") + " \u00b7 saved in E:\\NULL\\data\\chats"; return; }
   let chars = 0;
   try { chars = (localStorage.getItem(LS_SESSIONS) || "").length; } catch (e) {}
   $("storageHint").textContent = sessions.length + (sessions.length === 1 ? " chat" : " chats") + " · " + fmtSize(chars * 2) + " in local storage";
@@ -3939,7 +4192,7 @@ promptEl.focus();
 renderStatus();
 renderVault();
 checkHelper();
-verifyModels(true);
+if (SERVED) servedBoot(); else verifyModels(true);
 requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove("booting")));
 </script>
 </body>

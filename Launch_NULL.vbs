@@ -1,8 +1,10 @@
 ' ============================================================
 '  NULL launcher - silent, no console windows
-'  1. starts the local helper (null_helper.js, port 41932: obsidian vault,
-'     chat archive) hidden in the background if it isn't already running
-'  2. opens NULL.html in an edge --app window
+'  1. starts the local helper (null_helper.js, port 41932) hidden in the
+'     background if it isn't already running
+'  2. opens NULL in an edge --app window. a helper from phase 6 on serves
+'     NULL itself at http://127.0.0.1:41932/ (keys stay in .env there);
+'     an older one gets the old file:// page as before
 ' ============================================================
 Option Explicit
 
@@ -25,8 +27,8 @@ If Not BridgeUp() Then
   sh.CurrentDirectory = base
   ' window style 0 = hidden, False = don't wait
   sh.Run """" & node & """ """ & base & "\null_helper.js""", 0, False
-  ' the helper also writes bridge_token.js, which NULL.html loads: give it a moment
-  For i = 1 To 15
+  ' give it a moment to start listening
+  For i = 1 To 30
     If BridgeUp() Then Exit For
     WScript.Sleep 200
   Next
@@ -43,6 +45,11 @@ If edge = "" Or Not fso.FileExists(edge) Then
 End If
 If edge = "" Then edge = "msedge.exe"
 
+' the helper serves NULL once the old file:// page has moved its data over (keys, chats, memories).
+' until then the old page opens: it is the only one that can read that data, and it switches itself over.
+Dim st
+st = HelperStatus()
+If HelperVersion(st) >= 6 And InStr(st, """migrated"":true") > 0 Then url = "http://127.0.0.1:41932/"
 sh.Run """" & edge & """ --app=""" & url & """", 1, False
 
 
@@ -60,6 +67,30 @@ Function BridgeUp()
   End If
   Err.Clear
   On Error GoTo 0
+End Function
+
+' the /status answer (public, no token needed), "" if there is none
+Function HelperStatus()
+  Dim x
+  HelperStatus = ""
+  On Error Resume Next
+  Set x = CreateObject("MSXML2.ServerXMLHTTP.6.0")
+  x.setTimeouts 300, 300, 800, 800
+  x.open "GET", "http://127.0.0.1:41932/status", False
+  x.send
+  If Err.Number = 0 And x.status = 200 Then HelperStatus = x.responseText
+  Err.Clear
+  On Error GoTo 0
+End Function
+
+' the helper's version in a /status answer, 0 if there is none
+Function HelperVersion(text)
+  Dim re, m
+  HelperVersion = 0
+  Set re = New RegExp
+  re.Pattern = """version"":(\d+)"
+  Set m = re.Execute(text)
+  If m.Count > 0 Then HelperVersion = CInt(m(0).SubMatches(0))
 End Function
 
 Function FindFirst(paths)

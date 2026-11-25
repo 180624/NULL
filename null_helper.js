@@ -1,15 +1,20 @@
 // ================================================================
-//  NULL local helper - tiny local server that gives NULL.html access
-//  to things a browser page can't reach on its own. zero dependencies.
+//  NULL local helper - serves NULL itself and does everything a browser
+//  page can't (or shouldn't) do on its own. zero dependencies.
 //
-//    NULL.html  --/vault/*-->           helper  -->  obsidian vault (.md only)
-//    NULL.html  --/projects, /project-> helper  -->  E:\NULL\data\projects\<id>\ (project_state.json + history)
-//    NULL.html  --/archive/chats-->     helper  -->  E:\NULL\archive_roblox\ (one-time chat archive)
+//    browser  --GET /-->                 helper  -->  NULL.html (+ the token, written into the page)
+//    NULL     --/ai/<provider>/*-->      helper  -->  groq / gemini / cerebras / custom, key added from .env
+//    NULL     --/chats, /profile-->      helper  -->  E:\NULL\data\chats\, data\profile.json
+//    NULL     --/projects, /project-->   helper  -->  E:\NULL\data\projects\<id>\ (project_state.json + history)
+//    NULL     --/vault/*-->              helper  -->  obsidian vault (.md only)
 //
-//  security: listens on 127.0.0.1 only, and every request must carry the
-//  secret token from bridge_token.txt in the X-Null-Token header. CORS is open
-//  so NULL.html (a file:// page) can call it, but without the token any other
-//  website gets 401. (phase 6 serves NULL from here and closes CORS.)
+//  security (phase 6):
+//  - listens on 127.0.0.1 only and answers only to the hosts 127.0.0.1:<port> / localhost:<port>
+//    (a website that points its own domain at 127.0.0.1 gets nothing: dns rebinding)
+//  - CORS is closed: only NULL's own page can read answers. the one exception is the old file:// page,
+//    which may call /status and, until it has moved its data over once, the migration and project routes.
+//  - every api request carries the token in the X-Null-Token header. NULL gets it inside the page it is
+//    served, so no other page can load it. API keys live in .env and never go back to the page.
 //
 //  run:  node null_helper.js     (Launch_NULL.vbs does this silently)
 // ================================================================
@@ -22,15 +27,25 @@ const os = require("os");
 
 const PORT = Number(process.env.NULL_HELPER_PORT) || 41932;   // env overrides exist for tests only
 const HOST = "127.0.0.1";
-const VERSION = 5;                     // 3 = studio relay removed, /archive/chats added · 4 = project storage · 5 = vault export
+const VERSION = 6;                     // 4 = project storage · 5 = vault export · 6 = serves NULL, keys in .env, ai proxy, chats on disk
 const DIR = __dirname;
 const STATE = require("./null_state.js");   // the same engine NULL.html runs: files are validated before they're written
-const DATA_DIR = process.env.NULL_DATA_DIR ? path.resolve(process.env.NULL_DATA_DIR) : path.join(DIR, "data", "projects");
+const CORE = require("./null_core.js");     // provider addresses (gemini, cerebras)
+const envPath = (name, fallback) => process.env[name] ? path.resolve(process.env[name]) : fallback;
+const DATA_ROOT = envPath("NULL_DATA_ROOT", process.env.NULL_DATA_DIR ? path.dirname(path.resolve(process.env.NULL_DATA_DIR)) : path.join(DIR, "data"));
+const DATA_DIR = envPath("NULL_DATA_DIR", path.join(DATA_ROOT, "projects"));
+const CHATS_DIR = path.join(DATA_ROOT, "chats");
+const PROFILE_FILE = path.join(DATA_ROOT, "profile.json");
+const MIGRATED_FILE = path.join(DATA_ROOT, "migrated.json");      // written once the old file:// page has moved its data over
+const PREFS_FILE = path.join(DATA_ROOT, "migration_prefs.json");  // settings from the old page, picked up once by the new one
+const ENV_FILE = envPath("NULL_ENV_FILE", path.join(DIR, ".env"));
+const TOKEN_DIR = envPath("NULL_TOKEN_DIR", DIR);
+const CHAT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const PROJECT_ID = /^p_[a-z0-9_]{3,40}$/;
-const TOKEN_TXT = path.join(DIR, "bridge_token.txt");
-const TOKEN_JS = path.join(DIR, "bridge_token.js");
+const TOKEN_TXT = path.join(TOKEN_DIR, "bridge_token.txt");
+const TOKEN_JS = path.join(TOKEN_DIR, "bridge_token.js");     // only for the old file:// page, deleted after migration
 const LOG_FILE = path.join(DIR, "null_helper.log");
-const ARCHIVE_DIR = path.join(DIR, "archive_roblox");
+const ARCHIVE_DIR = envPath("NULL_ARCHIVE_DIR", path.join(DIR, "archive_roblox"));
 const MAX_BODY = 16 * 1024 * 1024;     // a full chat archive can be several mb
 // { vaultPath }. tests point this at a temp file so they never touch your real vault setting
 const CONFIG_FILE = process.env.NULL_CONFIG_FILE ? path.resolve(process.env.NULL_CONFIG_FILE) : path.join(DIR, "bridge_config.json");
@@ -256,6 +271,218 @@ function exportToVault(b) {
   return { folder, version: proj.state.version, files: plan.map(f => ({ file: f.rel, changed: f.changed })) };
 }
 
+/* ---------- api keys in .env (phase 6): written by the helper, never sent back to the page ---------- */
+const KEY_VARS = { groq: "GROQ_API_KEY", gemini: "GEMINI_API_KEY", cerebras: "CEREBRAS_API_KEY", customKey: "CUSTOM_API_KEY", customUrl: "CUSTOM_BASE_URL", customModel: "CUSTOM_MODEL" };
+const SECRET_FIELDS = ["groq", "gemini", "cerebras", "customKey"];
+function readEnv() {
+  const out = {};
+  let text = "";
+  try { text = fs.readFileSync(ENV_FILE, "utf8"); } catch (e) { return out; }
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
+    if (m) out[m[1]] = m[2].replace(/^(["'])(.*)\1$/, "$2");
+  }
+  return out;
+}
+// change some variables, keep every other line of the file as it was
+function writeEnv(changes) {
+  let lines = [];
+  try { lines = fs.readFileSync(ENV_FILE, "utf8").split(/\r?\n/); } catch (e) { lines = ["# NULL api keys. written by null_helper.js; never commit this file."]; }
+  const done = new Set();
+  lines = lines.map(line => {
+    const m = /^\s*([A-Z][A-Z0-9_]*)\s*=/.exec(line);
+    if (!m || !(m[1] in changes)) return line;
+    done.add(m[1]);
+    return changes[m[1]] ? m[1] + "=" + changes[m[1]] : null;
+  }).filter(l => l !== null);
+  while (lines.length && lines[lines.length - 1] === "") lines.pop();
+  for (const [k, v] of Object.entries(changes)) if (!done.has(k) && v) lines.push(k + "=" + v);
+  writeAtomic(ENV_FILE, lines.join("\n") + "\n");
+}
+function cleanKeyInput(field, v) {
+  v = String(v == null ? "" : v).trim();
+  if (!v) return "";
+  if (field === "customUrl") {
+    const base = v.replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
+    if (!/^https:\/\/[^\s"'<>]+$/i.test(base)) throw new Error("the custom endpoint must be an https url");
+    return base;
+  }
+  if (field === "customModel") { if (!/^[\x21-\x7e]{1,120}$/.test(v)) throw new Error("bad model name"); return v; }
+  if (!/^[\x21-\x7e]{8,400}$/.test(v)) throw new Error("that doesn't look like an api key");
+  return v;
+}
+// set some fields; "" clears one. onlyMissing: the migration never replaces a key you already have here
+function setKeys(b, onlyMissing) {
+  const env = readEnv();
+  const changes = {};
+  for (const [field, name] of Object.entries(KEY_VARS)) {
+    if (!b || !(field in b)) continue;
+    let v;
+    try { v = cleanKeyInput(field, b[field]); }
+    catch (e) { if (onlyMissing) continue; throw e; }   // the migration skips an odd old value instead of failing
+    if (onlyMissing && (env[name] || !v)) continue;
+    changes[name] = v;
+  }
+  if (Object.keys(changes).length) writeEnv(changes);
+  return Object.keys(changes).length;
+}
+// what the page may know: whether a key is set and its last 4 characters. the custom url and model aren't secret
+function keyStatus() {
+  const env = readEnv();
+  const out = {};
+  for (const f of SECRET_FIELDS) { const v = env[KEY_VARS[f]] || ""; out[f] = { set: !!v, last4: v ? v.slice(-4) : "" }; }
+  out.customUrl = env.CUSTOM_BASE_URL || "";
+  out.customModel = env.CUSTOM_MODEL || "";
+  return out;
+}
+
+/* ---------- ai proxy (phase 6): the page asks, the helper adds the key ----------
+   only two paths per provider, and the addresses are fixed here (the custom one comes from .env),
+   so the page can't use the helper to reach anything else. */
+function upstream(provider) {
+  const env = readEnv();
+  const test = name => process.env[name] || "";   // tests point these at a fake server
+  if (provider === "groq") return { base: test("NULL_UPSTREAM_GROQ") || "https://api.groq.com/openai/v1", key: env.GROQ_API_KEY, need: "groq" };
+  if (provider === "gemini") return { base: test("NULL_UPSTREAM_GEMINI") || CORE.BACKUP_PROVIDERS.gemini.base, key: env.GEMINI_API_KEY, need: "gemini" };
+  if (provider === "cerebras") return { base: test("NULL_UPSTREAM_CEREBRAS") || CORE.BACKUP_PROVIDERS.cerebras.base, key: env.CEREBRAS_API_KEY, need: "cerebras" };
+  if (provider === "custom") return { base: env.CUSTOM_BASE_URL && /^https:\/\//i.test(env.CUSTOM_BASE_URL) ? env.CUSTOM_BASE_URL : "", key: env.CUSTOM_API_KEY, need: "custom endpoint" };
+  return null;
+}
+const PASS_HEADERS = /^(content-type|retry-after|x-ratelimit-[a-z-]+|x-request-id|x-groq-[a-z-]+)$/i;
+async function proxyAi(req, res, provider, rest) {
+  const up = upstream(provider);
+  if (!up) return send(res, 404, { ok: false, error: "unknown provider" });
+  const isChat = rest === "chat/completions" && req.method === "POST";
+  const isModels = rest === "models" && req.method === "GET";
+  if (!isChat && !isModels) return send(res, 404, { ok: false, error: "not found" });
+  if (!up.base) return send(res, 412, { ok: false, error: "no custom endpoint set (https url)" });
+  if (!up.key) return send(res, 412, { ok: false, error: "no " + up.need + " key yet: add it in settings" });
+  let body;
+  if (isChat) {
+    const raw = await readRaw(req);
+    try { JSON.parse(raw); } catch (e) { return send(res, 400, { ok: false, error: "invalid json" }); }
+    body = raw;
+  }
+  const ctl = new AbortController();
+  res.on("close", () => { if (!res.writableFinished) ctl.abort(); });   // you pressed stop: stop the provider too
+  let r;
+  try {
+    r = await fetch(up.base + "/" + rest, { method: req.method, body, signal: ctl.signal,
+      headers: Object.assign({ "Authorization": "Bearer " + up.key }, isChat ? { "Content-Type": "application/json" } : {}) });
+  } catch (e) {
+    if (ctl.signal.aborted) return;
+    return send(res, 502, { ok: false, error: provider + " unreachable" });
+  }
+  const headers = { "Cache-Control": "no-store" };
+  r.headers.forEach((v, k) => { if (PASS_HEADERS.test(k)) headers[k] = v; });
+  res.writeHead(r.status, headers);
+  if (!r.body) return res.end();
+  try { for await (const chunk of r.body) { if (!res.write(chunk)) await new Promise(ok => res.once("drain", ok)); } }
+  catch (e) { /* stopped or dropped */ }
+  res.end();
+}
+
+/* ---------- chats and the "about me" profile on disk (phase 6) ---------- */
+const MAX_CHAT_BYTES = 8 * 1024 * 1024;
+function listChats() {
+  if (!fs.existsSync(CHATS_DIR)) return [];
+  const out = [];
+  for (const name of fs.readdirSync(CHATS_DIR)) {
+    if (!name.endsWith(".json")) continue;
+    const s = readJson(path.join(CHATS_DIR, name), null);
+    if (s && typeof s === "object" && Array.isArray(s.messages) && CHAT_ID.test(String(s.id))) out.push(s);
+  }
+  const t = s => Number(s.updated || s.created || 0);
+  return out.sort((a, b) => t(b) - t(a) || (a.id < b.id ? -1 : 1));
+}
+function checkChat(c) {
+  if (!c || typeof c !== "object" || !CHAT_ID.test(String(c.id)) || !Array.isArray(c.messages)) throw new Error("bad chat");
+  const text = JSON.stringify(c);
+  if (Buffer.byteLength(text) > MAX_CHAT_BYTES) throw new Error("chat " + c.id + " is too large");
+  return text;
+}
+function saveChats(b, onlyNew) {
+  const put = Array.isArray(b && b.put) ? b.put : [];
+  const remove = Array.isArray(b && b.remove) ? b.remove : [];
+  const texts = put.map(checkChat);   // everything is checked before anything is written
+  for (const id of remove) if (!CHAT_ID.test(String(id))) throw new Error("bad chat id");
+  fs.mkdirSync(CHATS_DIR, { recursive: true });
+  let written = 0;
+  put.forEach((c, k) => {
+    const file = path.join(CHATS_DIR, c.id + ".json");
+    if (onlyNew && fs.existsSync(file)) return;
+    writeAtomic(file, texts[k]); written++;
+  });
+  for (const id of remove) fs.rmSync(path.join(CHATS_DIR, id + ".json"), { force: true });
+  return { written, removed: remove.length };
+}
+function cleanMemories(list) {
+  if (!Array.isArray(list)) throw new Error("memories must be a list");
+  return list.slice(-100).filter(m => m && typeof m.text === "string" && m.text.trim()).map(m => ({
+    id: String(m.id || crypto.randomBytes(4).toString("hex")).slice(0, 40), text: m.text.trim().slice(0, 200),
+    source: m.source === "auto" ? "auto" : "manual", created: Number(m.created) || Date.now() }));
+}
+function readProfile() { const p = readJson(PROFILE_FILE, null); return { memories: p && Array.isArray(p.memories) ? cleanMemories(p.memories) : [] }; }
+function saveProfile(b) {
+  const memories = cleanMemories(b && b.memories);
+  fs.mkdirSync(DATA_ROOT, { recursive: true });
+  writeAtomic(PROFILE_FILE, JSON.stringify({ memories }, null, 1));
+  return { count: memories.length };
+}
+
+/* ---------- one-time migration from the old file:// page (phase 6) ----------
+   the old page sends its keys, chats, memories and settings once. keys you already have in .env win,
+   chats that already exist on disk are kept. afterwards bridge_token.js is deleted and the route closes. */
+const migrated = () => fs.existsSync(MIGRATED_FILE);
+function migrate(b) {
+  if (migrated()) { const e = new Error("already moved over"); e.status = 409; throw e; }
+  if (!b || typeof b !== "object") throw new Error("missing data");
+  const sessions = Array.isArray(b.sessions) ? b.sessions.filter(c => c && CHAT_ID.test(String(c.id))) : [];
+  sessions.forEach(checkChat);
+  const keys = setKeys(b.keys || {}, true);
+  const chats = saveChats({ put: sessions }, true).written;
+  let memories = 0;
+  if (Array.isArray(b.memories) && b.memories.length) {
+    const have = readProfile().memories;
+    const known = new Set(have.map(m => m.text.toLowerCase()));
+    const merged = have.concat(cleanMemories(b.memories).filter(m => !known.has(m.text.toLowerCase())));
+    memories = saveProfile({ memories: merged }).count;
+  }
+  if (b.prefs && typeof b.prefs === "object") writeAtomic(PREFS_FILE, JSON.stringify(b.prefs));
+  // verify before declaring it done: every chat we wrote reads back
+  for (const c of sessions) if (!readJson(path.join(CHATS_DIR, c.id + ".json"), null)) throw new Error("chat " + c.id + " didn't save");
+  writeAtomic(MIGRATED_FILE, JSON.stringify({ at: new Date().toISOString(), keys, chats, memories }, null, 1));
+  try { fs.rmSync(TOKEN_JS, { force: true }); } catch (e) {}
+  log("migrated from the file:// page: " + keys + " keys, " + chats + " chats, " + memories + " memories");
+  return { keys, chats, memories };
+}
+
+/* ---------- serving NULL itself (phase 6) ---------- */
+const STATIC = { "/null_core.js": "text/javascript", "/null_state.js": "text/javascript", "/null_store.js": "text/javascript",
+  "/logo.png": "image/png", "/null_v2.ico": "image/x-icon", "/favicon.ico": "image/x-icon" };
+const PAGE_HEADERS = {
+  "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer", "Cross-Origin-Opener-Policy": "same-origin",
+  // the page talks to its own origin only: every ai call goes through the proxy above
+  "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
+};
+function servePage(res) {
+  let html;
+  try { html = fs.readFileSync(path.join(DIR, "NULL.html"), "utf8"); } catch (e) { return send(res, 500, { ok: false, error: "NULL.html missing" }); }
+  const inject = "<script>window.NULL_SERVED = true; window.NULL_BRIDGE_TOKEN = " + JSON.stringify(TOKEN) + ";</script>";
+  html = html.replace('<script src="bridge_token.js"></script>', () => inject);
+  res.writeHead(200, PAGE_HEADERS);
+  res.end(html);
+}
+function serveStatic(res, p) {
+  const file = path.join(DIR, p === "/favicon.ico" ? "null_v2.ico" : p.slice(1));
+  fs.readFile(file, (err, data) => {
+    if (err) return send(res, 404, { ok: false, error: "not found" });
+    res.writeHead(200, { "Content-Type": STATIC[p], "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+    res.end(data);
+  });
+}
+
 /* ---------- log (hidden process, so keep a small log file) ---------- */
 function log(msg) {
   const line = new Date().toISOString() + "  " + msg + "\n";
@@ -274,7 +501,9 @@ function loadToken() {
     fs.writeFileSync(TOKEN_TXT, t);
     log("generated a new token");
   }
-  const js = "// written by null_helper.js - lets NULL.html talk to the local helper\nwindow.NULL_BRIDGE_TOKEN = \"" + t + "\";\n";
+  // the old file:// page reads the token from bridge_token.js. once it has migrated, nothing should
+  if (fs.existsSync(MIGRATED_FILE)) { try { fs.rmSync(TOKEN_JS, { force: true }); } catch (e) {} return t; }
+  const js = "// written by null_helper.js - lets the old file:// NULL.html move its data to the helper once\nwindow.NULL_BRIDGE_TOKEN = \"" + t + "\";\n";
   let cur = null;
   try { cur = fs.readFileSync(TOKEN_JS, "utf8"); } catch (e) {}
   if (cur !== js) fs.writeFileSync(TOKEN_JS, js);
@@ -290,7 +519,7 @@ function tokenOk(req) {
 
 /* ---------- http helpers ---------- */
 function cors(res) {
-  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Origin", "null");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Null-Token");
   res.setHeader("Access-Control-Allow-Private-Network", "true");
@@ -319,11 +548,49 @@ function readBody(req) {
   });
 }
 
+function readRaw(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", c => { size += c.length; if (size > MAX_BODY) { reject(new Error("body too large")); req.destroy(); return; } chunks.push(c); });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
 /* ---------- routes ---------- */
 async function route(req, res, url) {
   const p = url.pathname;
 
-  if (req.method === "GET" && p === "/status") return send(res, 200, { ok: true, app: "null-helper", version: VERSION });
+  if (req.method === "GET" && p === "/status") return send(res, 200, { ok: true, app: "null-helper", version: VERSION, migrated: migrated() });
+
+  /* ---------- ai proxy, keys ---------- */
+  const ai = /^\/ai\/(groq|gemini|cerebras|custom)\/(chat\/completions|models)$/.exec(p);
+  if (ai) return proxyAi(req, res, ai[1], ai[2]);
+  if (req.method === "GET" && p === "/keys") return send(res, 200, Object.assign({ ok: true }, keyStatus()));
+  if (req.method === "POST" && p === "/keys") {
+    try { setKeys(await readBody(req), false); return send(res, 200, Object.assign({ ok: true }, keyStatus())); }
+    catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+  }
+
+  /* ---------- chats, profile, migration ---------- */
+  if (req.method === "GET" && p === "/chats") return send(res, 200, { ok: true, sessions: listChats() });
+  if (req.method === "POST" && p === "/chats") {
+    try { return send(res, 200, Object.assign({ ok: true }, saveChats(await readBody(req), false))); }
+    catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+  }
+  if (req.method === "GET" && p === "/profile") return send(res, 200, Object.assign({ ok: true }, readProfile()));
+  if (req.method === "POST" && p === "/profile") {
+    try { return send(res, 200, Object.assign({ ok: true }, saveProfile(await readBody(req)))); }
+    catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+  }
+  if (req.method === "POST" && p === "/migrate") {
+    try { return send(res, 200, Object.assign({ ok: true }, migrate(await readBody(req)))); }
+    catch (e) { return send(res, e.status || 400, { ok: false, error: e.message }); }
+  }
+  // the old page's settings, picked up once by the served page
+  if (req.method === "GET" && p === "/migrate/prefs") return send(res, 200, { ok: true, prefs: readJson(PREFS_FILE, null) });
+  if (req.method === "POST" && p === "/migrate/prefs/done") { fs.rmSync(PREFS_FILE, { force: true }); return send(res, 200, { ok: true }); }
 
   /* ---------- obsidian vault ---------- */
   if (req.method === "GET" && p === "/vault/status") {
@@ -407,13 +674,30 @@ async function route(req, res, url) {
   return send(res, 404, { ok: false, error: "not found" });
 }
 
+// the old file:// page (Origin: null) may still reach these. everything else answers NULL's own page only
+const LEGACY_ALWAYS = new Set(["/status"]);
+const LEGACY_UNTIL_MIGRATED = new Set(["/migrate", "/projects", "/project", "/archive/chats"]);
+const legacyAllowed = p => LEGACY_ALWAYS.has(p) || (LEGACY_UNTIL_MIGRATED.has(p) && !migrated());
 const server = http.createServer(async (req, res) => {
-  cors(res);
-  if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
   const url = new URL(req.url, "http://" + HOST);
+  const p = url.pathname;
+  // dns rebinding: a site that points its own name at 127.0.0.1 still sends its own name as the host
+  const host = String(req.headers.host || "").toLowerCase();
+  if (host !== HOST + ":" + PORT && host !== "localhost:" + PORT) return send(res, 421, { ok: false, error: "wrong host" });
+  const origin = req.headers.origin;
+  const self = origin === "http://" + HOST + ":" + PORT || origin === "http://localhost:" + PORT;
+  if (origin !== undefined && !self) {
+    if (origin !== "null" || !legacyAllowed(p)) return send(res, 403, { ok: false, error: "not allowed from " + origin });
+    cors(res);   // the old file:// page, on the routes above only
+  }
+  if (req.method === "OPTIONS") { res.writeHead(origin === "null" ? 204 : 403); return res.end(); }
+  if (req.method === "GET" && (p === "/" || p === "/NULL.html")) return servePage(res);
+  if (req.method === "GET" && STATIC[p]) return serveStatic(res, p);
+  // public: the launcher checks it before it opens a window. it says nothing but the version and whether the move is done
+  if (req.method === "GET" && p === "/status") return send(res, 200, { ok: true, app: "null-helper", version: VERSION, migrated: migrated() });
   if (!tokenOk(req)) return send(res, 401, { ok: false, error: "bad or missing token" });
   try { await route(req, res, url); }
-  catch (e) { send(res, 400, { ok: false, error: e.message }); }
+  catch (e) { if (!res.headersSent) send(res, 400, { ok: false, error: e.message }); }
 });
 
 server.on("error", e => {

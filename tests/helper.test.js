@@ -24,9 +24,9 @@ async function call(route, opts) {
 const save = project => call("/project", { method: "POST", body: JSON.stringify({ project }) });
 
 before(async () => {
-  child = spawn(process.execPath, [path.join(ROOT, "null_helper.js")], { env: Object.assign({}, process.env, { NULL_HELPER_PORT: String(PORT), NULL_DATA_DIR: path.join(DATA, "projects"), NULL_CONFIG_FILE: CONFIG }), stdio: "ignore" });
+  child = spawn(process.execPath, [path.join(ROOT, "null_helper.js")], { env: Object.assign({}, process.env, { NULL_HELPER_PORT: String(PORT), NULL_DATA_DIR: path.join(DATA, "projects"), NULL_CONFIG_FILE: CONFIG, NULL_TOKEN_DIR: DATA, NULL_ENV_FILE: path.join(DATA, ".env") }), stdio: "ignore" });
   for (let i = 0; i < 50; i++) {
-    try { token = fs.readFileSync(path.join(ROOT, "bridge_token.txt"), "utf8").trim(); const r = await call("/status"); if (r.ok) return; } catch (e) {}
+    try { token = fs.readFileSync(path.join(DATA, "bridge_token.txt"), "utf8").trim(); const r = await call("/status"); if (r.ok) return; } catch (e) {}
     await new Promise(r => setTimeout(r, 100));
   }
   throw new Error("helper didn't start");
@@ -36,9 +36,9 @@ after(() => { if (child) child.kill(); fs.rmSync(DATA, { recursive: true, force:
 const project = () => S.createProject({ id: "p_helpertest", name: "Helper test", now: NOW });
 const add = (p, text) => S.approveBatch(p, { baseVersion: p.state.version, mode: "architect", ops: [{ op: "add_item", kind: "question", item: { text } }] }, { now: NOW }).project;
 
-test("status reports version 5 (project storage + vault export)", async () => {
+test("status reports version 6", async () => {
   const r = await call("/status");
-  assert.equal(r.version, 5);
+  assert.equal(r.version, 6);
 });
 test("a request without the token is refused", async () => {
   const res = await fetch("http://127.0.0.1:" + PORT + "/projects");

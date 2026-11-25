@@ -3,7 +3,7 @@
 > **NULL — The AI that remembers every decision behind your project.**
 >
 > **Status:** approved 2026-11-25 · supersedes all earlier plans.
-> **v1.3:** records the answers to open questions Q2, Q4, Q5, Q6 and Q7 (see A10); Phase 1 is done.
+> **v1.3:** records the answers to open questions Q2, Q4, Q5, Q6 and Q7 (see A10). Phases 0–6 are built (see A9).
 > **Structure:**
 > - **Part A** is the locked specification.
 > - **Part B** is the full codebase audit (`CODEBASE_AUDIT.md`, v1.0), kept as reference.
@@ -261,9 +261,15 @@ The plan follows under `## Plan`, with milestones as `###`.
   - Both locations sit behind one `StorageAdapter` interface (`load`, `save`, `listVersions`, `appendPatchLog`, …), so the rest of the app never knows which one is active.
   - The UI shows which store is in use.
 - **Alongside the state (per project):** the version snapshots (last 30) and the patch log.
-- **Threads (Phase 3):** chat threads are stored with the other chats in browser storage, each tagged with its project ID. Moving chats to disk is Phase 6.
+- **Threads:** chat threads carry their project ID.
+  - **Phase 3:** they were stored with the other chats in browser storage.
+  - **Since Phase 6:** every chat is its own file in `E:\NULL\data\chats\<id>.json`, written by the helper. Only the chats that changed are sent.
+  - The "About me" memories live in `data\profile.json`.
+  - Settings and UI preferences stay in the browser storage of NULL's own address. They aren't secret, and no other page can read them there.
 - **Sync rule:** when disk and browser both hold a project, the newer version wins. A change made while the helper was off is pushed to disk the next time the helper is running.
-- **Keys:** API keys move server-side into `E:\NULL\.env`, read by the helper (Phase 6). `.env` is git-ignored. Keys stay out of every export and out of git.
+- **Keys (done in Phase 6):** API keys live in `E:\NULL\.env`, written and read only by the helper.
+  - The page only learns whether a key is set and its last 4 characters.
+  - `.env` is git-ignored. Keys stay out of every export and out of git.
 
 ## A9. Phased build order
 
@@ -275,7 +281,7 @@ The plan follows under `## Plan`, with milestones as `###`.
 | **3** ✅ | Built 2026-11-25, plus the `StorageAdapter` (`null_store.js`: disk through the helper, IndexedDB fallback). AI proposals in **Architect** mode: `[[STATE_PATCH_BATCH]]` in the prompt and parser, state digest, before → after **Approve/Reject Patch Preview** cards, patch log, **multi-thread project switcher** (create, name, switch) | A messy idea becomes a structured state with no change applied without your click |
 | **4** ✅ | Built 2026-11-25. Stress Test, Scope Cut, Deconstruct (prompts plus allow-lists); 6-stage lifecycle UI (stage strip, `propose_stage` / `set_stage`, readiness hints) | All modes work on the same project |
 | **5** ✅ | Built 2026-11-25. Deterministic Markdown exports (the 3 files), vault overwrite mode, conflict list, Health indicator, version timeline with restore | Exports are byte-stable; health is explained |
-| **6** | Local backend key security: serve NULL from the local helper (own origin, closed CORS), move keys into `.env` on the helper side (Q7), migrate data by export/import; plus hardening | Keys are no longer readable by other local pages |
+| **6** ✅ | Built 2026-11-25. Local backend key security: serve NULL from the local helper (own origin, closed CORS), move keys into `.env` on the helper side (Q7), migrate data (a one-time automatic move from the old page); plus hardening (memory and vault-write proposals, mode benchmark) | Keys are no longer readable by other local pages |
 
 ## A10. Recorded decisions (answers to Part B §13)
 
@@ -327,7 +333,7 @@ The plan follows under `## Plan`, with milestones as `###`.
 
 - **No clock reads when you pass a time.** Every function takes `now`, so the tests use a fixed clock.
 - **Inputs are never mutated.** Every function returns a new project.
-- **Tests:** `node --test tests` (78 tests, built-in Node test runner, no packages).
+- **Tests:** `node --test tests` (93 tests, built-in Node test runner, no packages).
   - 53 cover the engine.
   - 6 start a real helper on a spare port with a temporary data folder and test project storage.
   - 12 cover Phase 4: all four modes on one project, the mode-mismatch guard, prompt examples agreeing with the allow-lists, prompt size, and readiness.
@@ -335,6 +341,17 @@ The plan follows under `## Plan`, with milestones as `###`.
     - 2 engine tests: the timeline diff, and the `TASKS.md` hand-off
     - 5 helper tests on vault export, using a temporary vault and a temporary config file, so your real vault setting is never touched: byte-identical files, "nothing changed" on repeat, the version 409, never overwriting your own note or another project's files, and bad ids
   - The helper reads `NULL_CONFIG_FILE` (tests only) instead of `bridge_config.json` when it is set.
+  - 12 cover Phase 6 (`serve.test.js`), all against temp folders, a temp `.env` and a fake AI provider:
+    - the served page carries the token, and its security headers are strict
+    - only the app's own files are served
+    - another host name gets 421, which blocks DNS rebinding
+    - CORS is closed
+    - keys go into `.env`, and only their last 4 characters come back
+    - the proxy streams answers and adds the key
+    - chats and the profile save to disk
+    - the one-time migration
+  - 3 cover the benchmark's grading (`bench.test.js`).
+  - Test-only overrides: `NULL_DATA_ROOT`, `NULL_TOKEN_DIR`, `NULL_ENV_FILE`, `NULL_ARCHIVE_DIR`, `NULL_UPSTREAM_GROQ`/`_GEMINI`/`_CEREBRAS`.
 - **`validateBatch` / `approveBatch` take `mode`:** the thread's mode. When given, the batch's own label must match it.
 
 **Phase 3 wiring (how the pieces meet in `NULL.html`)**
@@ -381,6 +398,53 @@ Open it by clicking the header strip. Every human action in it is one new versio
 | **HISTORY** | The kept versions, newest first, labelled (approved patch and mode, the human action, "restored from vN"). Click one to see its changes (`diffSummary` against the version before it). **Restore vN** and **undo** take two clicks; the button says "vN comes back as vM". Forward-only: nothing is lost |
 | **FULL STATE** | The full digest, collapsed |
 | **PATCH LOG** | Now shows each entry's mode |
+
+**Phase 6 wiring (security and storage)**
+
+- **How NULL opens.** `Launch_NULL.vbs` starts the helper, then reads the public `/status`.
+  - Once helper v6+ reports `migrated: true`, it opens `http://127.0.0.1:41932/`.
+  - Until then it opens the old `file://` page.
+- **The one-time move.** The old page sees helper v6 and does this once:
+  1. archives the pre-refactor Roblox chats, as in Phase 1
+  2. pushes any browser-only project copies to disk
+  3. sends keys, chats, memories and settings to `POST /migrate`
+     - keys already in `.env` win
+     - chats already on disk are kept
+     - chats with unusable ids get new ones
+  4. only after that answer, deletes its keys from `file://` storage
+  5. marks itself "moved" and switches to the new address
+
+  Afterwards:
+  - The helper deletes `bridge_token.js` and closes the route.
+  - The served page picks up the old settings once, from `/migrate/prefs`.
+  - Opened again without the helper, the old page keeps its chats but says "null now runs from the local helper".
+- **The helper as a gate:**
+  - **Hosts:** it answers only to the hosts `127.0.0.1:41932` and `localhost:41932`.
+  - **CORS is closed.** The old page (`Origin: null`) may reach `/status` always. It may reach `/migrate`, `/project(s)` and `/archive/chats` only until the move is done.
+  - **The token** is written into the served page, so no other page can load it.
+  - **The page's own headers:** `X-Frame-Options: DENY`, plus a CSP whose `connect-src 'self'` means the page can talk only to the helper.
+  - **Public files:** `/`, the three engine scripts, the logo and icon. Nothing else is served without the token.
+- **The AI proxy:** `/ai/<groq|gemini|cerebras|custom>/<chat/completions|models>`.
+  - Fixed upstream addresses; the custom one is an https URL from `.env`.
+  - The helper adds the key and streams the answer back.
+  - It passes on only content type, `retry-after` and rate-limit headers.
+  - Pressing stop cancels the upstream call too.
+- **Settings:**
+  - **Typing a key** sends it to `POST /keys` after a short pause. The field then empties and says "saved on this pc · ends in abcd".
+  - **Removing a key** takes two clicks on its button ("remove", then "sure?").
+- **Proposals, not silent writes (audit §5.5):**
+  - **Memories:** `[[MEMORY]]` now shows "REMEMBER? … remember / skip" under the reply. Nothing is saved without the click.
+  - **Vault notes:** `[[VAULT_WRITE]]` shows "save "Folder/Title" to your vault?" with the note to read first, and writes only on "save note". Vault search and read still run on their own; they only read.
+- **Benchmark:** `null_bench.js` checks whether each mode does its job on a project with planted problems:
+  - a contradiction for Stress Test
+  - a nice-to-have marked must, for Scope Cut
+  - a vague requirement for Deconstruct
+
+  How it works:
+  - It sends exactly the app's prompt through the running helper, so it never reads keys.
+  - It grades with the real parser and validator, and writes a report to `data/bench/`.
+  - `--dry` grades built-in sample answers for free.
+  - A live run uses your Groq quota, paced 10 s apart by default.
 
 ---
 
