@@ -40,13 +40,24 @@ const deps = {
   compute: createCompute(env, cloud ? supabaseComputeStore(env, fetch) : memoryStore())
 };
 
+// the same security headers Cloudflare Pages adds from dist/_headers (the "/*" block), so the policy is tried locally
+function siteHeaders() {
+  try {
+    const lines = fs.readFileSync(path.join(DIST, "_headers"), "utf8").split("\n"), out = {};
+    let on = false;
+    for (const l of lines) { if (!/^\s/.test(l)) { on = l.trim() === "/*"; continue; } const m = on && /^\s+([^:]+):\s*(.*)$/.exec(l); if (m) out[m[1]] = m[2]; }
+    return out;
+  } catch (e) { return {}; }
+}
+
 function serveFile(res, urlPath) {
   const rel = urlPath === "/" ? "index.html" : decodeURIComponent(urlPath).replace(/^\/+/, "");
   const file = path.resolve(DIST, rel);
-  if (!file.startsWith(DIST + path.sep) || !TYPES[path.extname(file)]) { res.writeHead(404); return res.end(); }
+  const notFound = () => { res.writeHead(404, Object.assign({ "Content-Type": TYPES[".html"] }, siteHeaders())); res.end(fs.existsSync(path.join(DIST, "404.html")) ? fs.readFileSync(path.join(DIST, "404.html")) : ""); };
+  if (!file.startsWith(DIST + path.sep) || !TYPES[path.extname(file)] || path.basename(file).startsWith("_")) return notFound();
   fs.readFile(file, (err, data) => {
-    if (err) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { "Content-Type": TYPES[path.extname(file)], "Cache-Control": "no-store" });
+    if (err) return notFound();
+    res.writeHead(200, Object.assign({ "Content-Type": TYPES[path.extname(file)], "Cache-Control": "no-store" }, siteHeaders()));
     res.end(data);
   });
 }

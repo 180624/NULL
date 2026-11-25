@@ -132,7 +132,10 @@ function supabaseDb(env, fetchFn) {
 function supabaseComputeStore(env, fetchFn) {
   const base = String(env.SUPABASE_URL).replace(/\/+$/, "") + "/rest/v1/rpc/";
   const rpc = async (fn, body) => {
-    const r = await fetchFn(base + fn, { method: "POST", headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: "Bearer " + env.SUPABASE_SERVICE_ROLE_KEY, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const key = env.SUPABASE_SERVICE_ROLE_KEY;
+    // legacy service_role keys are JWTs and go in both headers; new sb_secret_ keys go in apikey only (the gateway handles the rest)
+    const headers = Object.assign({ apikey: key, "Content-Type": "application/json" }, /^eyJ/.test(key) ? { Authorization: "Bearer " + key } : {});
+    const r = await fetchFn(base + fn, { method: "POST", headers, body: JSON.stringify(body) });
     if (!r.ok) throw new Error("compute store " + r.status);
     return r.json();
   };

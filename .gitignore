@@ -33,3 +33,6 @@ out/
 npm-debug.log*
 shortcut-backup/
 web/dist/
+
+# cloudflare wrangler cache
+.wrangler/

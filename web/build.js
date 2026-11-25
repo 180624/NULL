@@ -32,8 +32,30 @@ const ALLOW = [
   ["icons/null-512.png", "icons/null-512.png", "copy"],
   ["web/pages/terms.html", "terms.html", "static"],
   ["web/pages/privacy.html", "privacy.html", "static"],
-  [null, "sample_project.json", "sample"]
+  [null, "sample_project.json", "sample"],
+  ["web/pages/404.html", "404.html", "static"],
+  [null, "_routes.json", "routes"],
+  [null, "_headers", "headers"]
 ];
+
+// Cloudflare Pages (W6): only /api/* runs the Function; every other path is a static file (free, unmetered)
+const ROUTES = { version: 1, include: ["/api/*"], exclude: [] };
+// security headers for every static file. the page uses inline scripts and styles, and talks only to its own /api
+const HEADERS = [
+  "/*",
+  "  X-Content-Type-Options: nosniff",
+  "  X-Frame-Options: DENY",
+  "  Referrer-Policy: no-referrer",
+  "  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()",
+  "  Strict-Transport-Security: max-age=31536000",
+  "  Cross-Origin-Opener-Policy: same-origin",
+  "  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
+  "/index.html",
+  "  Cache-Control: no-cache",
+  "/",
+  "  Cache-Control: no-cache",
+  ""
+].join("\n");
 
 // the "load sample project" file (W5): made by the real engine, same bytes every build
 function buildSample() {
@@ -95,6 +117,8 @@ function build(outDir) {
     fs.mkdirSync(path.dirname(to), { recursive: true });
     if (how === "copy") fs.copyFileSync(from, to);
     else if (how === "sample") fs.writeFileSync(to, buildSample());
+    else if (how === "routes") fs.writeFileSync(to, JSON.stringify(ROUTES, null, 2) + "\n");
+    else if (how === "headers") fs.writeFileSync(to, HEADERS);
     else if (how === "static") fs.writeFileSync(to, stripLineComments(fs.readFileSync(from, "utf8")));
     else fs.writeFileSync(to, (how === "page" ? buildPage : buildScript)(fs.readFileSync(from, "utf8")));
   }
@@ -105,4 +129,4 @@ if (require.main === module) {
   const r = build(process.argv[2]);
   console.log("built " + r.files.length + " files into " + path.relative(ROOT, r.outDir));
 }
-module.exports = { build, ALLOW, RENAMES, stripFences, stripLineComments };
+module.exports = { build, ALLOW, RENAMES, ROUTES, HEADERS, stripFences, stripLineComments };

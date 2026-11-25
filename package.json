@@ -9,7 +9,9 @@
     "start": "electron .",
     "build": "node desktop/build.js",
     "test": "node --test tests",
-    "build:web": "node web/build.js"
+    "build:web": "node web/build.js",
+    "deploy:web": "node web/build.js && node --test tests && npx wrangler pages deploy web/dist --project-name null-web --branch main",
+    "check:web": "node web/check-deploy.js"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.16",

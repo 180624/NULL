@@ -12,9 +12,7 @@ const C = require("../null_core.js");
 
 const ROOT = path.join(__dirname, "..");
 const OUT = fs.mkdtempSync(path.join(os.tmpdir(), "null-web-test-"));
-const FORBIDDEN = /groq|gemini|cerebras|openrouter|qwen|llama|gpt-oss|kimi|moonshot|alibaba|openai|deepseek|mistral|ollama|google ai studio|gsk_|AIza|csk-|sk-or-|41932|bridge_token\.js|\.env\b|archive_roblox|shortcut-backup/i;
-const LOCAL_PATH = /\b[A-Z]:\\\\?[A-Za-z_]{2}/;   // E:\NULL or E:\\NULL. case-sensitive, so "code:\n" isn't a path
-const TEXT = ["index.html", "null_core.client.js", "null_state.js", "null_store.js", "null.webmanifest", "terms.html", "privacy.html", "sample_project.json"];
+const { TEXT, leaks } = require("../web/leak.js");
 let files = [];
 const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.relative(OUT, path.join(d, e.name)).split(path.sep).join("/")]);
 
@@ -24,13 +22,12 @@ after(() => fs.rmSync(OUT, { recursive: true, force: true }));
 describe("web edition build", () => {
   test("only the allow-listed files ship", () => {
     assert.deepEqual(files, B.ALLOW.map(a => a[1]).sort());
-    for (const bad of ["data", ".env", "null_helper.js", "bridge_token.txt", "bridge_config.json", "Modelfile", "desktop", "package.json"])
+    for (const bad of ["data", ".env", "null_helper.js", "bridge_token.txt", "bridge_config.json", "Modelfile", "desktop", "package.json", "functions", "web", "server", "null_core.js"])
       assert.ok(!files.some(f => f === bad || f.startsWith(bad + "/")), bad + " must never ship");
   });
   test("no provider or model name, key pattern, local path or helper detail anywhere in the text files", () => {
     for (const f of TEXT) {
-      const lines = fs.readFileSync(path.join(OUT, f), "utf8").split("\n");
-      const hits = lines.map((l, i) => (FORBIDDEN.test(l) || LOCAL_PATH.test(l)) ? (i + 1) + ": " + l.trim().slice(0, 120) : null).filter(Boolean);
+      const hits = leaks(fs.readFileSync(path.join(OUT, f), "utf8"));
       assert.deepEqual(hits, [], f + " leaks:\n" + hits.slice(0, 10).join("\n"));
     }
   });

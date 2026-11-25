@@ -164,7 +164,11 @@ describe("the supabase adapters send the right requests", () => {
     const c = capture(7);
     await supabaseComputeStore(env, c.fetch).add({ userId: "u1", tier: "core", weight: 5 }, Date.now() - 1000, 100);
     assert.equal(c.seen[0].url, "https://proj.example/rest/v1/rpc/compute_add");
-    assert.equal(c.seen[0].headers.Authorization, "Bearer service-key");
+    assert.equal(c.seen[0].headers.apikey, "service-key");
+    assert.equal(c.seen[0].headers.Authorization, undefined, "a new-style secret key is not a JWT: apikey header only");
+    const j = capture(7);
+    await supabaseComputeStore(Object.assign({}, env, { SUPABASE_SERVICE_ROLE_KEY: "eyJlegacy.jwt.key" }), j.fetch).add({ userId: "u1", tier: "core", weight: 5 }, Date.now() - 1000, 100);
+    assert.equal(j.seen[0].headers.Authorization, "Bearer eyJlegacy.jwt.key");
     const s = capture({});
     const r = await supabaseAuth(env, s.fetch).signup("a@x.io", "long enough pw");
     assert.equal(s.seen[0].url, "https://proj.example/auth/v1/signup");

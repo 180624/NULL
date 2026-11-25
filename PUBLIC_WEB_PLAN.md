@@ -1,6 +1,6 @@
 # NULL — Public Web Edition plan
 
-**Status:** W1–W5 built 2026-11-26 (web build and leak test, `/api/chat`, Compute Bar, accounts and data, onboarding); W6 onward planned. A real Supabase project is still to be created: that's yours (see W4 as built).
+**Status:** W1–W6 built 2026-11-26 (web build and leak test, `/api/chat`, Compute Bar, accounts and data, onboarding, Cloudflare Pages deploy); W7 (billing) planned. Going live needs your Supabase project and Cloudflare account: follow **Go live** under W6 as built.
 
 **Ground rule:** the local `NULL.exe` setup stays exactly as it is. The web edition is a second build target (`web/`) made from the same engine files. It never reads `E:\NULL\data\` or `.env`, and never changes them.
 
@@ -194,6 +194,74 @@ Then run the dev server against it. Not yet tried against a real Supabase projec
 - **`tests/sample.test.js`** (8): the sample is valid, at v6 / stage 03, deterministic; a copy carries only the new id; the shipped JSON matches the engine's; the pages ship without comments; the gate links both and keeps the 13+ tick; the local page has no live sample button.
 - **Checked in a browser** (dev server, in-memory accounts): the gate renders. A new account sees the button; one click opens the sample at v6 with its thread, and the button hides. After a reload, the project (new id) and thread are back from the account. The terms page renders.
 
+## W6 as built
+
+- **`functions/api/[[path]].js`:** the one Pages Function. Every `/api/*` route (auth, me, projects, project, chats, profile, chat, compute) goes to `web/server/pages.js` → `handleApi`. Wrangler bundles the server code into the Function at deploy time, so the core prompt and `null_core.js` are never served as files.
+- **`web/server/pages.js`:**
+  - **Production only:** Supabase for accounts, data and the compute bar, with the one hosted AI key. No in-memory fallback.
+  - **Missing settings:** answers 503 ("null isn't set up yet") and logs only the *names* of the missing settings.
+  - **Sign-in brake:** 20 sign-in or sign-up tries per visitor IP per 10 minutes, per running instance, then 429. Supabase Auth's own limits sit behind it.
+  - **Crashes:** a plain 500 with no detail.
+- **`web/server/db.js`:** works with both Supabase key styles. Legacy `service_role` JWTs go in both headers; new `sb_secret_…` keys go in `apikey` only.
+- **`web/build.js` adds three files:**
+  - `_routes.json`: only `/api/*` runs the Function. Static files are free and don't count against the 100,000-requests-a-day limit.
+  - `_headers`: Content-Security-Policy (`'self'` only, no framing, no plugins), nosniff, no-referrer, HSTS, and a permissions policy with camera, microphone, location and payment off.
+  - `404.html`: a monochrome error page.
+- **`web/leak.js`:** one list of forbidden names and patterns, now also catching `sb_secret_` and `service_role`. It's used by the build test and by:
+- **`web/check-deploy.js <url>`** (`npm run check:web -- <url>`): checks the live site like a visitor would.
+  - Every served text file: no leaks and no core prompt.
+  - Server files, `.env` and `package.json` are not reachable.
+  - Security headers are present, and an unknown address returns 404.
+  - `/api/me` and `/api/chat` answer 401 without a session; 503 means a missing setting.
+- **`web/dev-server.js`** now applies `_headers` and the 404 page, so the policy is tried locally.
+- **`tests/pages.test.js`** (13):
+  - missing settings give 503 without naming them
+  - the full API through the Function, including the 13+ refusal
+  - the sign-in brake per IP and its rolling window
+  - a crash gives a bare 500
+  - production wiring calls only the project's Supabase
+  - the Function file loads
+  - routes and headers in the build, and nothing external in the page
+  - the checker passes a clean site and catches a leak, an exposed file and a missing setting
+- **Checked in a browser** under the real policy (dev server): sign-up with 13+, then "load sample project". No policy violations; `CSP`, `X-Frame-Options` and 404 confirmed. `check-deploy.js` against the dev server: all checks passed.
+- **Not yet verified:** Wrangler's bundling of the Function, and the live Supabase and Cloudflare round trip. Both happen on your first deploy; `check:web` then confirms it.
+
+### Go live
+
+**Supabase** (supabase.com, free project):
+1. Create a project and note its password. Pick the region closest to your users.
+2. **SQL Editor → New query:** paste all of `web/server/schema.sql` → Run. Then do the same with `web/server/compute.sql`.
+3. **Authentication → Sign In / Providers → Email:** keep Email on.
+   - **Confirm email:** turn it **off** for the beta. Supabase's built-in mailer only delivers to your own team's addresses, a couple an hour.
+   - If you want confirmation on, first set up custom SMTP under **Authentication → Emails → SMTP Settings** (Resend's free tier works).
+4. **Authentication → URL Configuration:** set Site URL to `https://null-web.pages.dev`, or your custom domain.
+5. **Project Settings → API Keys:** copy the **publishable** key (`sb_publishable_…`) and the **secret** key (`sb_secret_…`). The legacy anon and service_role keys work too. Copy the **Project URL** from Project Settings → Data API.
+6. **Project Settings → JWT Keys:** if the current key is the **legacy JWT secret** (HS256), copy it. If it's an ECC (P-256) or RSA key, there's nothing to copy; NULL reads the public keys.
+7. *(Optional, after a test)* **Authentication → Rate Limits:** if sign-ins from the site get "too many requests", raise the sign-up and sign-in limit. Every request reaches Supabase from Cloudflare's servers.
+
+**Cloudflare** (dash.cloudflare.com, free account, no card):
+1. In `E:\NULL`: `npx wrangler login` (opens your browser).
+2. `npx wrangler pages project create null-web --production-branch main`. Your site will be `https://null-web.pages.dev`; use another name if that one is taken, and change it in the `deploy:web` script.
+3. **Workers & Pages → null-web → Settings → Variables and Secrets → Production → Add.** Choose type **Secret** for the keys:
+
+   | Name | Value |
+   |---|---|
+   | `SUPABASE_URL` | the Project URL, `https://<ref>.supabase.co` |
+   | `SUPABASE_ANON_KEY` | the publishable key |
+   | `SUPABASE_SERVICE_ROLE_KEY` | the secret key (**Secret**) |
+   | `SUPABASE_JWT_SECRET` | only if step 6 showed a legacy HS256 secret (**Secret**) |
+   | `AI_BASE_URL` | your AI provider's OpenAI-compatible base URL (ends in `/v1` or similar) |
+   | `AI_API_KEY` | the one hosted key (**Secret**) |
+   | `MODEL_CORE` | the NULL Core model id |
+   | `MODEL_DEEP` | the NULL Deep model id (falls back to Core if unset) |
+   | `MODEL_LIGHT` | the lightweight fallback model id (falls back to Core if unset) |
+   | `BETA_START` | the launch moment, e.g. `2026-12-01T00:00:00Z`: NULL Deep is free for 14 days from it |
+
+   Optional, with defaults: `COMPUTE_BUDGET` (120000), `COMPUTE_WINDOW_HOURS` (3), `DEEP_MULTIPLIER` (5), `LIGHT_DAILY_CAP` (200000), `GLOBAL_DAILY_CAP` (20000000), `BETA_DAYS` (14).
+4. `npm run deploy:web`: builds, runs every test, then uploads `web/dist` and the Function. Settings only apply to deployments made after they're saved, so run this after step 3.
+5. `npm run check:web -- https://null-web.pages.dev`: it must print "all checks passed".
+6. Open the site in a private window: create an account with the 13+ tick, load the sample project, send one message.
+
 ## 1. What the codebase gives us
 
 | Piece | Today (local) | Web edition |
@@ -354,7 +422,7 @@ These two names are all the UI ever shows. The model behind each tier is chosen 
 | **W3** ✅ | Compute Bar: `compute_events`, `reserve_compute`, fallback tier, spend cap, the ring and card | Window math tested (rolling expiry, resets-in, 100% falls back, global cap pauses) |
 | **W4** ✅ | Supabase Auth, 13+ gate, tables + RLS, `null_store` `api` backend, profile with Custom Instructions | Two test users can't see each other's data; saves keep the 409 guard |
 | **W5** ✅ | `sample_project.json` + onboarding button; terms and privacy pages | A new account reaches a populated project in one click |
-| **W6** | Deploy to Cloudflare Pages + Supabase; secrets in the dashboard, never in git; abuse limits; error pages; the NULL Core / NULL Deep tiers with the 14-day Launch Beta (§5b) | A public URL works from a clean browser; the leak test runs on the deployed files; the beta window and the tier budgets are tested |
+| **W6** ✅ | Deploy to Cloudflare Pages + Supabase; secrets in the dashboard, never in git; abuse limits; error pages; the NULL Core / NULL Deep tiers with the 14-day Launch Beta (§5b) | A public URL works from a clean browser; the leak test runs on the deployed files; the beta window and the tier budgets are tested |
 | **W7** | NULL Pro billing: merchant-of-record checkout, webhook to `profiles.plan`, 18+ purchase confirmation, end-of-beta notices | A test purchase unlocks NULL Deep; a cancelled one returns to NULL Core without losing data |
 
 ---
