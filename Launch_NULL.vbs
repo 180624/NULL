@@ -1,7 +1,7 @@
 ' ============================================================
 '  NULL launcher - silent, no console windows
-'  1. starts the roblox studio bridge (studio_bridge.js, port 41932)
-'     hidden in the background if it isn't already running
+'  1. starts the local helper (null_helper.js, port 41932: obsidian vault,
+'     chat archive) hidden in the background if it isn't already running
 '  2. opens NULL.html in an edge --app window
 ' ============================================================
 Option Explicit
@@ -15,7 +15,7 @@ base = fso.GetParentFolderName(WScript.ScriptFullName)
 page = base & "\NULL.html"
 url  = "file:///" & Replace(Replace(page, "\", "/"), " ", "%20")
 
-' ---- studio bridge ------------------------------------------
+' ---- local helper -------------------------------------------
 If Not BridgeUp() Then
   node = FindFirst(Array( _
     "E:\nodejs\node.exe", _
@@ -24,8 +24,8 @@ If Not BridgeUp() Then
   If node = "" Then node = "node.exe"   ' fall back to PATH
   sh.CurrentDirectory = base
   ' window style 0 = hidden, False = don't wait
-  sh.Run """" & node & """ """ & base & "\studio_bridge.js""", 0, False
-  ' the bridge also writes bridge_token.js, which NULL.html loads: give it a moment
+  sh.Run """" & node & """ """ & base & "\null_helper.js""", 0, False
+  ' the helper also writes bridge_token.js, which NULL.html loads: give it a moment
   For i = 1 To 15
     If BridgeUp() Then Exit For
     WScript.Sleep 200
@@ -46,7 +46,7 @@ If edge = "" Then edge = "msedge.exe"
 sh.Run """" & edge & """ --app=""" & url & """", 1, False
 
 
-' any http answer (even 401 without the token) means the bridge is up
+' any http answer (even 401 without the token) means the helper is up
 Function BridgeUp()
   Dim x
   BridgeUp = False

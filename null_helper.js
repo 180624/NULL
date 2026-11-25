@@ -1,21 +1,16 @@
 // ================================================================
-//  NULL studio bridge - tiny local relay between NULL.html and the
-//  "NULL Agent" Roblox Studio plugin. zero dependencies.
+//  NULL local helper - tiny local server that gives NULL.html access
+//  to things a browser page can't reach on its own. zero dependencies.
 //
-//    NULL.html  --POST /command-->  bridge  <--GET /poll--  studio plugin
-//    NULL.html  <--GET /result----  bridge  <--POST /result-- studio plugin
-//    NULL.html  <--GET /snapshot--  bridge  <--POST /snapshot- studio plugin
+//    NULL.html  --/vault/*-->           helper  -->  obsidian vault (.md only)
+//    NULL.html  --/archive/chats-->     helper  -->  E:\NULL\archive_roblox\ (one-time chat archive)
 //
 //  security: listens on 127.0.0.1 only, and every request must carry the
-//  secret token from bridge_token.txt (header X-Null-Token). CORS is open so
-//  NULL.html (a file:// page) can call it, but without the token any other
-//  website gets 401 and can't read your scripts or push code into studio.
+//  secret token from bridge_token.txt in the X-Null-Token header. CORS is open
+//  so NULL.html (a file:// page) can call it, but without the token any other
+//  website gets 401. (phase 6 serves NULL from here and closes CORS.)
 //
-//  on start it also (re)installs the plugin into %LOCALAPPDATA%\Roblox\Plugins
-//  with the current token baked in.
-//
-//  run:  node studio_bridge.js            (Launch_NULL.vbs does this silently)
-//        node studio_bridge.js --install  (only install the plugin, then exit)
+//  run:  node null_helper.js     (Launch_NULL.vbs does this silently)
 // ================================================================
 "use strict";
 const http = require("http");
@@ -26,25 +21,19 @@ const os = require("os");
 
 const PORT = 41932;
 const HOST = "127.0.0.1";
-const VERSION = 2;
+const VERSION = 3;                     // 3 = studio relay removed, /archive/chats added
 const DIR = __dirname;
 const TOKEN_TXT = path.join(DIR, "bridge_token.txt");
 const TOKEN_JS = path.join(DIR, "bridge_token.js");
-const PLUGIN_TEMPLATE = path.join(DIR, "NullAgent.lua");
-const PLUGIN_DIR = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "Roblox", "Plugins");
-const LOG_FILE = path.join(DIR, "studio_bridge.log");
-const MAX_BODY = 16 * 1024 * 1024;    // studio snapshots with many scripts can be big
-const STUDIO_ALIVE_MS = 4000;          // plugin polls every ~0.6s; silence longer than this = offline
-const SENT_TIMEOUT_MS = 30000;         // a command studio picked up but never answered
-const RESULT_TTL_MS = 10 * 60 * 1000;
-const ACTIONS = new Set(["write_script", "create_instance", "set_properties", "delete_instance", "read_script"]);
-const CONFIG_FILE = path.join(DIR, "bridge_config.json");   // { vaultPath } (the groq key is never written to disk)
+const LOG_FILE = path.join(DIR, "null_helper.log");
+const ARCHIVE_DIR = path.join(DIR, "archive_roblox");
+const MAX_BODY = 16 * 1024 * 1024;     // a full chat archive can be several mb
+const CONFIG_FILE = path.join(DIR, "bridge_config.json");   // { vaultPath }
 const MAX_NOTE_BYTES = 200 * 1024;
 
-/* ---------- config (vault path persists; the groq key lives in memory only) ---------- */
+/* ---------- config (vault path persists) ---------- */
 let config = {};
 try { config = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8")) || {}; } catch (e) { config = {}; }
-let groqKeyMemory = "";
 function saveConfig() { try { fs.writeFileSync(CONFIG_FILE, JSON.stringify({ vaultPath: config.vaultPath || "" }, null, 2)); } catch (e) { log("config save failed: " + e.message); } }
 
 /* ---------- obsidian vault: every path is forced to stay inside the vault ---------- */
@@ -165,13 +154,32 @@ async function detectVaults() {
   return [...found];
 }
 
+/* ---------- one-time chat archive (phase 1): old roblox-era chats leave the app, nothing is lost ---------- */
+function archiveChats(b) {
+  if (!b || !Array.isArray(b.sessions)) throw new Error("missing sessions");
+  fs.mkdirSync(ARCHIVE_DIR, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const name = "chats-" + stamp + ".json";
+  const full = path.join(ARCHIVE_DIR, name);
+  const body = JSON.stringify({ app: "NULL", kind: "roblox-era chat archive", archived: new Date().toISOString(),
+    sessions: b.sessions, memories: Array.isArray(b.memories) ? b.memories : [] }, null, 2);
+  // write to a temp file, read it back, then rename: the app only clears its copy after a verified write
+  const tmp = full + ".tmp";
+  fs.writeFileSync(tmp, body);
+  const check = JSON.parse(fs.readFileSync(tmp, "utf8"));
+  if (!Array.isArray(check.sessions) || check.sessions.length !== b.sessions.length) throw new Error("archive verify failed");
+  fs.renameSync(tmp, full);
+  log("archived " + b.sessions.length + " chats -> " + full);
+  return { file: "archive_roblox/" + name, count: b.sessions.length, bytes: Buffer.byteLength(body) };
+}
+
 /* ---------- log (hidden process, so keep a small log file) ---------- */
 function log(msg) {
   const line = new Date().toISOString() + "  " + msg + "\n";
   try {
     if (fs.existsSync(LOG_FILE) && fs.statSync(LOG_FILE).size > 512 * 1024) fs.writeFileSync(LOG_FILE, "");
     fs.appendFileSync(LOG_FILE, line);
-  } catch (e) { /* logging must never crash the bridge */ }
+  } catch (e) { /* logging must never crash the helper */ }
 }
 
 /* ---------- token ---------- */
@@ -181,9 +189,9 @@ function loadToken() {
   if (!/^[a-f0-9]{32,}$/.test(t)) {
     t = crypto.randomBytes(24).toString("hex");
     fs.writeFileSync(TOKEN_TXT, t);
-    log("generated a new bridge token");
+    log("generated a new token");
   }
-  const js = "// written by studio_bridge.js - lets NULL.html talk to the local bridge\nwindow.NULL_BRIDGE_TOKEN = \"" + t + "\";\n";
+  const js = "// written by null_helper.js - lets NULL.html talk to the local helper\nwindow.NULL_BRIDGE_TOKEN = \"" + t + "\";\n";
   let cur = null;
   try { cur = fs.readFileSync(TOKEN_JS, "utf8"); } catch (e) {}
   if (cur !== js) fs.writeFileSync(TOKEN_JS, js);
@@ -191,63 +199,11 @@ function loadToken() {
 }
 const TOKEN = loadToken();
 const TOKEN_BUF = Buffer.from(TOKEN);
-function tokenOk(req, url) {
-  const got = Buffer.from(String(req.headers["x-null-token"] || url.searchParams.get("token") || ""));
+// header only: a token in the url ends up in logs and history
+function tokenOk(req) {
+  const got = Buffer.from(String(req.headers["x-null-token"] || ""));
   return got.length === TOKEN_BUF.length && crypto.timingSafeEqual(got, TOKEN_BUF);
 }
-
-/* ---------- plugin install ---------- */
-function installPlugin() {
-  try {
-    const tpl = fs.readFileSync(PLUGIN_TEMPLATE, "utf8");
-    const out = tpl.split("__NULL_BRIDGE_TOKEN__").join(TOKEN);
-    fs.mkdirSync(PLUGIN_DIR, { recursive: true });
-    const dest = path.join(PLUGIN_DIR, "NullAgent.lua");
-    let cur = null;
-    try { cur = fs.readFileSync(dest, "utf8"); } catch (e) {}
-    if (cur !== out) { fs.writeFileSync(dest, out); log("plugin installed -> " + dest); }
-    return dest;
-  } catch (e) {
-    log("plugin install failed: " + e.message);
-    return null;
-  }
-}
-
-if (process.argv.includes("--install")) {
-  const dest = installPlugin();
-  console.log(dest ? "installed " + dest : "install failed, see studio_bridge.log");
-  process.exit(dest ? 0 : 1);
-}
-
-/* ---------- state ---------- */
-const state = {
-  snapshot: { placeName: "", placeId: 0, explorerTree: "", scriptsSourceMap: {}, recentOutputErrors: [], lastPing: 0, updated: 0 },
-  queue: [],            // commands waiting for studio
-  inflight: new Map(),  // id -> command studio has picked up
-  results: new Map(),   // id -> { ok, message, data, at }
-  seq: 0
-};
-const studioConnected = () => Date.now() - state.snapshot.lastPing < STUDIO_ALIVE_MS;
-
-function sweep() {
-  const now = Date.now();
-  for (const [id, cmd] of state.inflight) {
-    if (now - cmd.sentAt > SENT_TIMEOUT_MS) {
-      state.inflight.delete(id);
-      state.results.set(id, { ok: false, message: "studio picked this up but never answered", at: now });
-    }
-  }
-  for (const [id, r] of state.results) if (now - r.at > RESULT_TTL_MS) state.results.delete(id);
-  // commands nobody collected for a while (studio closed) fail instead of running later by surprise
-  state.queue = state.queue.filter(cmd => {
-    if (now - cmd.created > SENT_TIMEOUT_MS) {
-      state.results.set(cmd.id, { ok: false, message: "studio isn't connected (is the NULL Agent button on?)", at: now });
-      return false;
-    }
-    return true;
-  });
-}
-setInterval(sweep, 2000).unref();
 
 /* ---------- http helpers ---------- */
 function cors(res) {
@@ -284,96 +240,7 @@ function readBody(req) {
 async function route(req, res, url) {
   const p = url.pathname;
 
-  if (req.method === "GET" && p === "/status") {
-    return send(res, 200, {
-      ok: true, version: VERSION, studio: studioConnected(),
-      lastPing: state.snapshot.lastPing, placeName: state.snapshot.placeName,
-      queued: state.queue.length, inflight: state.inflight.size, groqKey: !!groqKeyMemory
-    });
-  }
-
-  // studio -> bridge: latest view of the place (scripts arrive as a delta unless full=true)
-  if (req.method === "POST" && p === "/snapshot") {
-    const b = await readBody(req);
-    const snap = state.snapshot;
-    if (typeof b.placeName === "string") snap.placeName = b.placeName;
-    if (typeof b.placeId === "number") snap.placeId = b.placeId;
-    if (typeof b.explorerTree === "string") snap.explorerTree = b.explorerTree;
-    if (Array.isArray(b.recentOutputErrors)) snap.recentOutputErrors = b.recentOutputErrors.slice(-30);
-    if (b.full) snap.scriptsSourceMap = {};
-    if (b.scriptsSourceMap && typeof b.scriptsSourceMap === "object") {
-      for (const [k, v] of Object.entries(b.scriptsSourceMap)) if (typeof v === "string") snap.scriptsSourceMap[k] = v;
-    }
-    if (Array.isArray(b.removedScripts)) for (const k of b.removedScripts) delete snap.scriptsSourceMap[k];
-    snap.lastPing = Date.now();
-    snap.updated = Date.now();
-    return send(res, 200, { ok: true });
-  }
-
-  // NULL.html <- bridge: snapshot (script paths only unless ?sources=1)
-  if (req.method === "GET" && p === "/snapshot") {
-    const snap = state.snapshot;
-    const withSources = url.searchParams.get("sources") === "1";
-    return send(res, 200, {
-      ok: true, studio: studioConnected(), placeName: snap.placeName, placeId: snap.placeId,
-      explorerTree: snap.explorerTree, recentOutputErrors: snap.recentOutputErrors,
-      scripts: Object.keys(snap.scriptsSourceMap).sort(),
-      scriptsSourceMap: withSources ? snap.scriptsSourceMap : undefined,
-      lastPing: snap.lastPing, updated: snap.updated
-    });
-  }
-
-  // NULL.html -> bridge: queue an action for studio
-  if (req.method === "POST" && p === "/command") {
-    const b = await readBody(req);
-    if (!ACTIONS.has(b.type)) return send(res, 400, { ok: false, error: "unknown action type" });
-    if (typeof b.path !== "string" && typeof b.parent !== "string") return send(res, 400, { ok: false, error: "missing path" });
-    const id = "c" + (++state.seq) + "_" + Date.now().toString(36);
-    state.queue.push(Object.assign({}, b, { id, created: Date.now() }));
-    return send(res, 200, { ok: true, id, studio: studioConnected() });
-  }
-
-  // studio -> bridge: give me queued work (also counts as a heartbeat)
-  if (req.method === "GET" && p === "/poll") {
-    state.snapshot.lastPing = Date.now();
-    const now = Date.now();
-    const commands = state.queue.splice(0, 20).map(cmd => {
-      state.inflight.set(cmd.id, Object.assign({}, cmd, { sentAt: now }));
-      const out = Object.assign({}, cmd);
-      delete out.created;
-      return out;
-    });
-    return send(res, 200, { ok: true, commands });
-  }
-
-  // studio -> bridge: how an action went
-  if (req.method === "POST" && p === "/result") {
-    const b = await readBody(req);
-    if (typeof b.id !== "string") return send(res, 400, { ok: false, error: "missing id" });
-    state.inflight.delete(b.id);
-    state.results.set(b.id, { ok: !!b.ok, message: String(b.message || ""), data: b.data, at: Date.now() });
-    state.snapshot.lastPing = Date.now();
-    return send(res, 200, { ok: true });
-  }
-
-  // NULL.html <- bridge: is my action done yet?
-  if (req.method === "GET" && p === "/result") {
-    const id = url.searchParams.get("id") || "";
-    const r = state.results.get(id);
-    if (r) return send(res, 200, Object.assign({ done: true }, r));
-    const queued = state.queue.some(c => c.id === id);
-    if (queued || state.inflight.has(id)) return send(res, 200, { done: false, status: queued ? "queued" : "running" });
-    return send(res, 404, { done: true, ok: false, message: "unknown action id" });
-  }
-
-  /* ---------- config sync from NULL.html ---------- */
-  // groq key: memory only, so train_eval.js can use the key saved in NULL without it ever touching disk
-  if (req.method === "POST" && p === "/config/groq") {
-    const b = await readBody(req);
-    groqKeyMemory = typeof b.key === "string" ? b.key.trim().slice(0, 200) : "";
-    return send(res, 200, { ok: true, hasKey: !!groqKeyMemory });
-  }
-  if (req.method === "GET" && p === "/config/groq") return send(res, 200, { ok: true, key: groqKeyMemory });
+  if (req.method === "GET" && p === "/status") return send(res, 200, { ok: true, app: "null-helper", version: VERSION });
 
   /* ---------- obsidian vault ---------- */
   if (req.method === "GET" && p === "/vault/status") {
@@ -421,6 +288,12 @@ async function route(req, res, url) {
     catch (e) { return send(res, 400, { ok: false, error: e.message }); }
   }
 
+  /* ---------- chat archive ---------- */
+  if (req.method === "POST" && p === "/archive/chats") {
+    try { return send(res, 200, Object.assign({ ok: true }, archiveChats(await readBody(req)))); }
+    catch (e) { log("archive failed: " + e.message); return send(res, 400, { ok: false, error: e.message }); }
+  }
+
   return send(res, 404, { ok: false, error: "not found" });
 }
 
@@ -428,16 +301,15 @@ const server = http.createServer(async (req, res) => {
   cors(res);
   if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
   const url = new URL(req.url, "http://" + HOST);
-  if (!tokenOk(req, url)) return send(res, 401, { ok: false, error: "bad or missing token" });
+  if (!tokenOk(req)) return send(res, 401, { ok: false, error: "bad or missing token" });
   try { await route(req, res, url); }
   catch (e) { send(res, 400, { ok: false, error: e.message }); }
 });
 
 server.on("error", e => {
-  if (e.code === "EADDRINUSE") { log("port " + PORT + " already in use, another bridge is running; exiting"); process.exit(0); }
+  if (e.code === "EADDRINUSE") { log("port " + PORT + " already in use, another helper is running; exiting"); process.exit(0); }
   log("server error: " + e.message);
   process.exit(1);
 });
 
-installPlugin();
-server.listen(PORT, HOST, () => log("bridge listening on http://" + HOST + ":" + PORT));
+server.listen(PORT, HOST, () => log("helper v" + VERSION + " listening on http://" + HOST + ":" + PORT));

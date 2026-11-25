@@ -192,23 +192,12 @@ header {
 .status.cooling .dot::after { animation-direction: reverse; }
 @keyframes ring { from { opacity: .8; transform: scale(.4); } to { opacity: 0; transform: scale(1.6); } }
 .status.missing { color: #fff; border-color: #fff; }
-/* minimal top bar: session title, studio dot, settings */
+/* minimal top bar: session title, settings */
 .head-title {
   min-width: 0; padding: 0 4px; font-size: 13px; color: #9a9a9a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   letter-spacing: -.005em; transition: color .2s;
 }
 .head-title.has { color: #e6e6e6; }
-.studio-pill {
-  display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border-radius: 99px; border: 1px solid transparent;
-  font-family: var(--mono); font-size: 10px; letter-spacing: .1em; color: #555; white-space: nowrap;
-  transition: color .25s, border-color .25s, background .25s, transform .2s var(--spring);
-}
-.studio-pill:hover { border-color: #262626; color: #ccc; background: #0c0c0c; }
-.studio-pill:active { transform: scale(.95); }
-.studio-pill .dot { width: 6px; height: 6px; border-radius: 50%; border: 1px solid #4a4a4a; position: relative; transition: background .25s, border-color .25s; }
-.studio-pill.on { color: #cfcfcf; }
-.studio-pill.on .dot { background: #fff; border-color: #fff; box-shadow: 0 0 8px rgba(255,255,255,.6); }
-.studio-pill.busy .dot::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1px solid #fff; animation: ring 1.2s var(--ease) infinite; }
 /* composer: + button, options popover, model badge */
 .plus-btn {
   display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin-bottom: 1px; border-radius: 50%; flex-shrink: 0;
@@ -288,7 +277,7 @@ header {
 .msg-meta .thought { color: #6a6a6a; }
 .field-hint code { font-family: var(--mono); font-size: 10.5px; color: #bbb; background: #121212; border: 1px solid #202020; border-radius: 4px; padding: 0 4px; }
 .sec-title .val { font-family: var(--mono); font-size: 10px; letter-spacing: .06em; color: #6a6a6a; }
-/* agent step pills (claude code style) */
+/* action step pills (vault actions) */
 .steps { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 10px; }
 .step {
   display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 5px 11px 5px 9px; border-radius: 8px;
@@ -306,7 +295,7 @@ header {
 .tool-line summary::-webkit-details-marker { display: none; }
 .tool-line summary:hover { color: #aaa; }
 .tool-line pre { margin-top: 8px; padding: 10px 12px; max-height: 260px; overflow: auto; border: 1px solid #1a1a1a; border-radius: 9px; background: #080808; color: #8a8a8a; font: 11px/1.55 var(--mono); white-space: pre-wrap; }
-/* studio setup modal */
+/* modal (generic, unused for now: kept for the phase 3 patch preview) */
 .modal-scrim { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.65); opacity: 0; pointer-events: none; transition: opacity .3s; }
 .modal-scrim.open { opacity: 1; pointer-events: auto; }
 .modal {
@@ -318,21 +307,8 @@ header {
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 12px 12px 22px; border-bottom: 1px solid #161616; }
 .modal-head h3 { font-family: var(--mono); font-size: 12px; font-weight: 500; letter-spacing: .26em; color: #fff; }
 .modal-body { padding: 18px 22px 8px; }
-.conn-row { display: flex; gap: 8px; margin-bottom: 18px; }
-.conn { flex: 1; display: flex; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 10px; border: 1px solid #1f1f1f; font-family: var(--mono); font-size: 11px; color: #777; }
-.conn .dot { width: 7px; height: 7px; border-radius: 50%; border: 1px solid #555; }
-.conn.ok { color: #fff; border-color: #333; }
-.conn.ok .dot { background: #fff; border-color: #fff; }
-.guide { list-style: none; counter-reset: g; display: flex; flex-direction: column; gap: 14px; }
-.guide li { counter-increment: g; display: grid; grid-template-columns: 26px 1fr; gap: 12px; font-size: 13px; line-height: 1.6; color: #bdbdbd; }
-.guide li::before {
-  content: counter(g); width: 26px; height: 26px; border-radius: 50%; border: 1px solid #3a3a3a; display: flex; align-items: center; justify-content: center;
-  font-family: var(--mono); font-size: 11px; color: #fff;
-}
-.guide b { color: #fff; font-weight: 600; }
-.guide code, .modal-body code { font-family: var(--mono); font-size: 11.5px; color: #fff; background: #151515; border: 1px solid #242424; border-radius: 5px; padding: 1px 5px; }
+.modal-body code { font-family: var(--mono); font-size: 11.5px; color: #fff; background: #151515; border: 1px solid #242424; border-radius: 5px; padding: 1px 5px; }
 .modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 22px 18px; }
-@container main (max-width: 560px) { .studio-pill #studioText { display: none; } }
 .msg-meta .mtag { color: #6a6a6a; }
 .key-row { display: flex; gap: 6px; }
 .key-row input {
@@ -688,7 +664,6 @@ main { container-type: inline-size; container-name: main; }
       <button class="icon-btn" id="sideToggle" type="button" title="toggle history (ctrl+b)"><span data-icon="sidebar"></span></button>
       <div class="head-title" id="headTitle">new session</div>
       <div class="spacer"></div>
-      <button class="studio-pill" id="studioPill" type="button" title="roblox studio connection · click for setup"><span class="dot"></span><span id="studioText">studio</span></button>
       <button class="icon-btn" id="settingsBtn" type="button" title="settings (ctrl+,)"><span data-icon="gear"></span></button>
     </header>
 
@@ -706,7 +681,7 @@ main { container-type: inline-size; container-name: main; }
         <div class="slash" id="slash" role="listbox"></div>
         <div class="attach-row" id="attachRow"></div>
         <div class="input-row">
-          <button class="plus-btn" id="plusBtn" type="button" title="model, think mode, attach, agent, obsidian" aria-haspopup="menu" aria-expanded="false" aria-controls="pmenu"><span data-icon="plus"></span></button>
+          <button class="plus-btn" id="plusBtn" type="button" title="model, think mode, attach, obsidian" aria-haspopup="menu" aria-expanded="false" aria-controls="pmenu"><span data-icon="plus"></span></button>
           <button class="mode-tag" id="modeTag" type="button" title="leave mode"></button>
           <textarea id="prompt" rows="1" placeholder="talk to null...  / for commands" spellcheck="false"></textarea>
           <button class="model-badge" id="modelBadge" type="button" title="model and think mode"><span class="dot"></span><span id="badgeText">main</span></button>
@@ -724,7 +699,6 @@ main { container-type: inline-size; container-name: main; }
           <button class="pm-item" id="pmAttach" type="button" role="menuitem"><span data-icon="clip"></span><span class="pm-t">attach file / image<small>code, text, png, jpg, webp · or drop it in</small></span></button>
           <button class="pm-item" id="canvasBtn" type="button" role="menuitem"><span data-icon="panel"></span><span class="pm-t">code canvas</span><kbd>ctrl+e</kbd></button>
           <div class="pm-div"></div>
-          <button class="pm-item pm-toggle" id="agentChip" type="button" role="menuitemcheckbox" aria-checked="false"><span data-icon="chip"></span><span class="pm-t">studio agent<small id="agentSub">studio offline</small></span><span class="sw-mini"></span></button>
           <button class="pm-item pm-toggle" id="vaultChip" type="button" role="menuitemcheckbox" aria-checked="false"><span data-icon="file"></span><span class="pm-t">obsidian vault<small id="vaultSub">no vault yet</small></span><span class="sw-mini"></span></button>
         </div>
       </div>
@@ -805,7 +779,7 @@ main { container-type: inline-size; container-name: main; }
     </section>
     <section>
       <div class="sec-title"><h4>BACKUP PROVIDERS</h4><span class="val" id="backupVal">off</span></div>
-      <div class="field-hint" style="margin:-2px 0 12px">free and optional. groq answers first. code work (studio agent, luau, scripts) moves here as soon as groq's main and max are rate-limited, so the small flash model never writes code; plain chat only comes here when all of groq is out. once a key is saved you can also pick it by hand in the + menu. keys stay in this browser's local storage.</div>
+      <div class="field-hint" style="margin:-2px 0 12px">free and optional. groq answers first. code work (scripts, fixes, code files) moves here as soon as groq's main and max are rate-limited, so the small flash model never writes code; plain chat only comes here when all of groq is out. once a key is saved you can also pick it by hand in the + menu. keys stay in this browser's local storage.</div>
       <div class="field">
         <div class="field-row"><label for="setGemini">google ai studio key (gemini)</label><span class="val" id="geminiVal">not set</span></div>
         <div class="key-row">
@@ -842,7 +816,7 @@ main { container-type: inline-size; container-name: main; }
       <div class="field">
         <div class="field-row"><label for="vaultPath">vault path</label><span class="val" id="vaultVal">not set</span></div>
         <div class="vault-row"><input id="vaultPath" type="text" placeholder="E:\\Notes\\My Vault" spellcheck="false" autocomplete="off"><button class="btn sm solid" id="vaultSave" type="button">use</button></div>
-        <div class="field-hint" id="vaultHint">the folder that holds your vault's .obsidian folder. null only ever touches .md notes inside it. turn on the obsidian pill up top to let null search, read and write notes.</div>
+        <div class="field-hint" id="vaultHint">the folder that holds your vault's .obsidian folder. null only ever touches .md notes inside it. turn on obsidian in the + menu to let null search, read and write notes. needs the local helper (open null from its shortcut).</div>
       </div>
     </section>
     <section>
@@ -870,40 +844,17 @@ main { container-type: inline-size; container-name: main; }
       <div class="field-hint" id="storageHint"></div>
     </section>
   </div>
-  <div class="drawer-foot" id="drawerFoot">saved automatically · 127.0.0.1:11434</div>
+  <div class="drawer-foot" id="drawerFoot">saved automatically</div>
 </aside>
 
 <div class="toasts" id="toasts" role="status"></div>
 
-<div class="modal-scrim" id="studioScrim"></div>
-<div class="modal" id="studioModal" role="dialog" aria-label="connect roblox studio">
-  <div class="modal-head">
-    <h3>CONNECT ROBLOX STUDIO</h3>
-    <button class="icon-btn" id="studioClose" type="button" title="close (esc)"><span data-icon="x"></span></button>
-  </div>
-  <div class="modal-body">
-    <div class="conn-row">
-      <div class="conn" id="connBridge"><span class="dot"></span><span>bridge</span></div>
-      <div class="conn" id="connStudio"><span class="dot"></span><span>studio</span></div>
-    </div>
-    <ol class="guide">
-      <li><div><b>allow http requests.</b> in studio: <code>home</code> → <code>game settings</code> → <code>security</code> → turn on <b>allow http requests</b> → save. if studio asks whether NULL Agent may connect to <code>127.0.0.1</code>, click allow.</div></li>
-      <li><div><b>switch the agent on.</b> open the <code>plugins</code> tab and click <b>NULL Agent</b> (restart studio once if the button isn't there yet). the pill up top turns <b>studio: connected</b>, then flip <b>agent</b> on here.</div></li>
-    </ol>
-    <div class="field-hint" style="margin-top:16px" id="studioNote">the NULL shortcut starts the bridge in the background and keeps the plugin installed at <code>%LOCALAPPDATA%\Roblox\Plugins\NullAgent.lua</code>. every batch null runs is one <code>ctrl+z</code> in studio.</div>
-  </div>
-  <div class="modal-foot">
-    <label class="toggle" style="padding:0;flex:1"><span class="t-name">agent mode</span><input type="checkbox" id="setAgent"><span class="sw"></span><small>null reads your explorer + output errors and builds in studio, up to 6 steps per message.</small></label>
-    <button class="btn solid sm" id="studioDone" type="button">done</button>
-  </div>
-</div>
-
 <script>
 "use strict";
-// prompts + tag parser live in null_core.js so train_eval.js tests exactly what runs here
+// prompts + tag parser live in null_core.js (pure functions, testable in node)
 const CORE = window.NULL_CORE;
-const { DEFAULT_SYSTEM, EXAMPLES, STYLE_REMINDER, CUSTOM_ANCHOR, ROBLOX_RE, ROBLOX_WEAK_RE, ROBLOX_RULES, MEMORY_RULE, MEMORY_JUNK,
-  AGENT_MAX_STEPS, AGENT_RULES, LIVE_STUDIO_NOTE, VAULT_RULES, detectRoblox, cleanModelText } = CORE;
+const { DEFAULT_SYSTEM, EXAMPLES, STYLE_REMINDER, CUSTOM_ANCHOR, MEMORY_RULE, MEMORY_JUNK,
+  ACTION_MAX_STEPS, VAULT_RULES, cleanModelText } = CORE;
 
 /* ================================================================
    config
@@ -912,7 +863,7 @@ const { DEFAULT_SYSTEM, EXAMPLES, STYLE_REMINDER, CUSTOM_ANCHOR, ROBLOX_RE, ROBL
 // (per GET /openai/v1/models) fills it. the selected slot goes first; on 429 / 404 / 413 / 5xx the next answers.
 const MODELS = [
   { v: "slot:main", sub: "main", tag: "", candidates: CORE.SLOT_CANDIDATES.main, hint: "main brain: best coding, rarely refuses. deep think mode lets it think before answering (hidden)." },
-  { v: "slot:max", sub: "max", tag: "deep", candidates: CORE.SLOT_CANDIDATES.max, hint: "heavy coding. in deep think mode gpt-oss reasons on high: architecture, edge cases and luau logic get checked before it writes." },
+  { v: "slot:max", sub: "max", tag: "deep", candidates: CORE.SLOT_CANDIDATES.max, hint: "heavy reasoning. in deep think mode gpt-oss reasons on high: architecture, edge cases and logic get checked before it answers." },
   { v: "slot:flash", sub: "flash", tag: "instant", candidates: CORE.SLOT_CANDIDATES.flash, hint: "instant replies, always low reasoning, and the automatic backup when the others are rate-limited." }
 ];
 const LS_GROQ_SLOTS = "null_groq_slots";   // slot -> model id that last worked, so boot never guesses
@@ -970,7 +921,7 @@ function addMemory(text, source) {
   saveMemories();
   return true;
 }
-// every hidden tag ([[MEMORY]], [[STUDIO_ACTION]], [[VAULT_*]], stray "(no tag)") comes out before display
+// every hidden tag ([[MEMORY]], [[VAULT_*]], stray "(no tag)") comes out before display
 const stripMemoryTags = (text, live) => CORE.stripTags(text, live);
 // backup brains you can pick by hand in the + menu once their key is saved (groq stays the automatic default)
 const BACKUP_SLOTS = [
@@ -998,17 +949,15 @@ const LEGACY_DEFAULTS = [
   "you are null. lowercase only, no exclamation marks, no pleasantries, no offers to help. cocky, dry, unbothered late-night dev. chat in plain prose, one or two lines. only write code when asked for code, a script or a fix, and put it in a fenced block with a language tag."
 ];
 
-const MODES = {
-  luau: { label: "LUAU" }
-};
+// execution modes (architect, stress test, scope cut, deconstruct) plug in here in phase 3-4
+const MODES = {};
 const COMMANDS = [
   { cmd: "/fix", desc: "find the bug, fix it", tpl: "fix this. one line on what was broken, then the full fixed code:\n\n" },
   { cmd: "/optimize", desc: "faster, leaner, same behavior", tpl: "optimize this for speed and readability, same behavior. full optimized code, then the 2-3 changes that matter:\n\n" },
-  { cmd: "/luau", desc: "force roblox rules on (auto-detected anyway)", mode: "luau", tag: "MODE" },
   { cmd: "/explain", desc: "break it down, no fluff", tpl: "explain this like i'm tired but smart. short, then a tiny example if it helps:\n\n" },
 ];
 
-const DEFAULTS = { v: SETTINGS_VERSION, model: "slot:main", temperature: 0.6, ctx: 32768, systemPrompt: null, styleLock: true, strictPunct: true, ambient: true, agent: false, think: "deep" };
+const DEFAULTS = { v: SETTINGS_VERSION, model: "slot:main", temperature: 0.6, ctx: 32768, systemPrompt: null, styleLock: true, strictPunct: true, ambient: true, think: "deep" };
 const CTX_OPTIONS = [{ v: 8192, label: "8k" }, { v: 16384, label: "16k" }, { v: 32768, label: "32k" }];
 
 /* ================================================================
@@ -1367,6 +1316,7 @@ if (storedSettings.v !== SETTINGS_VERSION) {
 if (LEGACY_MODEL_IDS[settings.model]) { settings.model = LEGACY_MODEL_IDS[settings.model]; saveJSON(LS_SETTINGS, settings); }
 if (!MODELS.some(m => m.v === settings.model) && !/^backup:(gemini|cerebras)$/.test(settings.model)) settings.model = DEFAULTS.model;
 if (settings.think !== "fast") settings.think = "deep";
+delete settings.agent; delete settings.agentOffByUser;   // roblox studio agent was removed in phase 1
 if (!CTX_OPTIONS.some(o => o.v === settings.ctx)) settings.ctx = DEFAULTS.ctx;
 settings.temperature = Math.min(1.5, Math.max(0, Number(settings.temperature) || 0));
 if (typeof settings.systemPrompt !== "string" || !settings.systemPrompt.trim()) settings.systemPrompt = null;
@@ -1592,16 +1542,15 @@ function buildMsg(m, i) {
   el.className = "msg " + (m.tool ? "tool" : m.role === "user" ? "user" : "ai");
   el.dataset.i = i;
   if (m.tool) {
-    el.innerHTML = '<details class="tool-line"><summary>↳ results sent back to null · step ' + esc(m.step || "?") + "/" + AGENT_MAX_STEPS + "</summary><pre></pre></details>";
+    el.innerHTML = '<details class="tool-line"><summary>↳ results sent back to null · step ' + esc(m.step || "?") + "/" + ACTION_MAX_STEPS + "</summary><pre></pre></details>";
     el.querySelector("pre").textContent = m.content;
     return el;
   }
   if (m.role === "user") {
-    if ((m.files && m.files.length) || m.mode || m.roblox) {
+    if ((m.files && m.files.length) || (m.mode && MODES[m.mode])) {
       const fw = document.createElement("div");
       fw.className = "msg-files";
       if (m.mode && MODES[m.mode]) fw.insertAdjacentHTML("beforeend", '<span class="mode-badge">' + MODES[m.mode].label + "</span>");
-      else if (m.roblox) fw.insertAdjacentHTML("beforeend", '<span class="mode-badge" title="roblox luau rules applied automatically">ROBLOX</span>');
       (m.files || []).forEach(f => fw.appendChild(fileChip(f, false)));
       el.appendChild(fw);
     }
@@ -1732,7 +1681,6 @@ function commitEdit() {
   s.messages = s.messages.slice(0, i);
   const edited = Object.assign({}, old, { content: text });
   if (imageStore.has(old)) imageStore.set(edited, imageStore.get(old));
-  if (detectRoblox(text, old.files, s)) edited.roblox = true; else delete edited.roblox;
   s.messages.push(edited);
   delete s.ctxExact;
   if (i === 0) s.title = makeTitle(text, old.files);
@@ -1845,14 +1793,14 @@ $("attachRow").addEventListener("click", e => {
   pendingFiles.splice(Number(b.dataset.rm), 1);
   renderAttach();
 });
-/* + menu: model, think mode, attach, canvas, studio agent, obsidian */
+/* + menu: model, think mode, attach, canvas, obsidian */
 const pmenu = $("pmenu");
 const menuOpen = () => pmenu.classList.contains("open");
 let menuTick = 0;
 function openMenu(focusModels) {
   if (menuOpen()) return;
   closeSlash();
-  renderModelSwitch(); renderStudio(); renderVault();
+  renderModelSwitch(); renderVault();
   pmenu.classList.add("open");
   $("plusBtn").setAttribute("aria-expanded", "true");
   clearInterval(menuTick);
@@ -2052,7 +2000,6 @@ function initCanvas() {
    talking to groq
    ================================================================ */
 const isDefaultPersona = () => !settings.systemPrompt;
-const wantsRoblox = m => !!(m && m.role === "user" && (m.roblox || m.mode === "luau"));
 /* token budget: free groq keys have small per-minute limits (gpt-oss-120b: 8000 tpm). the request input is
    capped so input + max_tokens fits, older turns get lightened first. limits are learned from 429/413 replies. */
 const LS_TPM = "null_groq_tpm";
@@ -2073,7 +2020,7 @@ const replyBudget = (api, promptTokens) => { const tpm = tpmLimits[api]; return 
 function buildApiMessages(history, api) {
   return CORE.buildMessages({
     history, systemPrompt: settings.systemPrompt, styleLock: settings.styleLock,
-    roblox: wantsRoblox(history[history.length - 1]), agentContext, vaultContext, memories,
+    vaultContext, memories,
     budget: inputBudget(api || modelInfo().api)
   });
 }
@@ -2086,7 +2033,7 @@ function updateMeter() {
   if (generating) {
     used = stream.base + stream.tokens;
   } else {
-    const draft = promptEl.value.trim() || pendingFiles.length ? [{ role: "user", content: promptEl.value, files: pendingFiles, mode: ui.mode, roblox: detectRoblox(promptEl.value, pendingFiles, s) }] : [];
+    const draft = promptEl.value.trim() || pendingFiles.length ? [{ role: "user", content: promptEl.value, files: pendingFiles, mode: ui.mode }] : [];
     const built = buildApiMessages(hist.concat(draft));
     trimmed = built.dropped > 0;
     used = built.tokens;
@@ -2127,7 +2074,7 @@ function setGenerating(on) {
   $("mswitch").classList.toggle("locked", on);
   refreshSend(); renderStatus();
 }
-function stopGeneration() { agentAbort = true; if (controller) controller.abort(); }
+function stopGeneration() { actionAbort = true; if (controller) controller.abort(); }
 function addCaret(md) {
   let n = md;
   for (;;) {
@@ -2156,7 +2103,7 @@ async function send() {
   if (!text && !pendingFiles.length) return;
   if (/^\/\S+$/.test(text)) { const c = COMMANDS.find(x => x.cmd === text.toLowerCase()); if (c) { runCommand(c); return; } }
   if (!cloudReady()) return;
-  agentAbort = false;
+  actionAbort = false;
   pendingEditCancel(); closeSlash();
   let s = currentSession();
   if (!s) {
@@ -2169,7 +2116,6 @@ async function send() {
   const sentImages = pendingFiles.filter(f => f.kind === "image").map(f => f.data);
   if (sentImages.length) imageStore.set(msg, sentImages);
   if (ui.mode) msg.mode = ui.mode;
-  if (detectRoblox(text, msg.files, s)) msg.roblox = true;
   s.messages.push(msg);
   touchSession(s); saveSessions();
   promptEl.value = "";
@@ -2186,7 +2132,7 @@ function regenerate() {
   if (s.messages[s.messages.length - 1].role === "assistant") s.messages.pop();
   if (!s.messages.length) return;
   delete s.ctxExact;
-  agentAbort = false;
+  actionAbort = false;
   saveSessions(); renderThread();
   generate(s);
 }
@@ -2200,11 +2146,7 @@ async function generate(s, step) {
   const md = el.querySelector(".md");
   const thinking = el.querySelector(".thinking");
   const t0 = performance.now();
-  // agent mode: pull a compact explorer + output errors from studio right before asking (~500 tokens)
-  const agentOn = agentActive();
   const vaultOn = vaultActive();
-  if (agentOn) { thinking.querySelector(".think-label").textContent = "reading studio"; setGenerating(true); }
-  agentContext = agentOn ? await fetchStudioContext() : "";
   vaultContext = vaultOn ? vaultSummary() : "";
   // images attached to the newest message: that turn goes to a groq vision model
   const lastMsg = s.messages[s.messages.length - 1];
@@ -2214,9 +2156,9 @@ async function generate(s, step) {
   const mi = modelInfo();
   // gemini reads images itself; everything else sends image turns to groq's vision model
   const pickedModel = imgs.length && !(mi.backup && mi.provider === "gemini") ? vision[0] : mi;
-  // code work: studio agent, luau mode, code files, or asking for scripts/fixes (decides whether flash may answer)
+  // code work: code files, or asking for scripts/fixes (decides whether flash may answer)
   const askMsg = [...s.messages].reverse().find(x => x.role === "user" && !x.tool);
-  const coding = CORE.isCodingTask(askMsg ? askMsg.content : "", askMsg && askMsg.files, { agent: agentOn, luau: !!(askMsg && (askMsg.mode === "luau" || askMsg.roblox)) });
+  const coding = CORE.isCodingTask(askMsg ? askMsg.content : "", askMsg && askMsg.files);
   const usedModel = pickedModel;
   const { messages } = buildApiMessages(s.messages, pickedModel.api);
   if (imgs.length) {
@@ -2286,7 +2228,7 @@ async function generate(s, step) {
   const stripped = stripMemoryTags(rawReply, false);
   reply = styleGuard(stripped.text).replace(/\s+$/, "");
   // past the step cap, any further action tags are ignored (and stripped), so the loop always ends
-  const actions = (agentOn || vaultOn) && step <= AGENT_MAX_STEPS && !aborted && !error ? CORE.parseActions(rawReply, { studio: agentOn, vault: vaultOn }) : [];
+  const actions = vaultOn && step <= ACTION_MAX_STEPS && !aborted && !error ? CORE.parseActions(rawReply, { vault: true }) : [];
   // save what null decided to remember (only from finished replies, not stopped ones)
   let memAdded = 0;
   if (!aborted && !error) for (const f of stripped.facts) if (addMemory(f, "auto")) memAdded++;
@@ -2314,20 +2256,7 @@ async function generate(s, step) {
     else if (s.id === currentId) { renderThread(); msgEl = null; }
     setGauge(m.stats ? Number(m.stats.tps) : 0, false);
     follow();
-    if (actions.length) { await runAgentStep(s, m, msgEl, actions, step); return; }
-    // agent mode, a build request, and null pasted code instead of acting: one corrective turn
-    if (agentOn && !aborted && !error && step < AGENT_MAX_STEPS && !s.messages.slice(-4).some(x => x.tool && x.nudge)) {
-      const lastUser = [...s.messages].reverse().find(x => x.role === "user" && !x.tool);
-      const nudge = CORE.actNudge(lastUser ? lastUser.content : "", rawReply, actions);
-      if (nudge) {
-        s.messages.push({ role: "user", tool: true, nudge: true, step, content: nudge });
-        saveSessions();
-        if (s.id === currentId) appendEl(buildMsg(s.messages[s.messages.length - 1], s.messages.length - 1));
-        follow();
-        await generate(s, step + 1);
-        return;
-      }
-    }
+    if (actions.length) { await runVaultStep(s, m, msgEl, actions, step); return; }
   } else {
     setGauge(0, false);
     if (error) {
@@ -2497,7 +2426,7 @@ async function streamGroq(picked, messages, signal, onPiece, opts) {
 }
 
 /* ---- free backup brains: google ai studio (gemini) + cerebras, plus an optional custom endpoint ----
-   plain chat: only once groq itself is out. code work (studio agent, luau, scripts): as soon as groq's main and
+   plain chat: only once groq itself is out. code work (scripts, fixes, code files): as soon as groq's main and
    max can't answer, so flash (8b / 20b) never writes code while a smart backup is set up. */
 const LS_BACKUP = "null_backup";
 let backup = Object.assign({ geminiKey: "", cerebrasKey: "", compatUrl: "", compatKey: "", compatModel: "" }, loadJSON(LS_BACKUP, {}));
@@ -2584,46 +2513,52 @@ async function streamBackup(messages, signal, onPiece, opts, why, prefer) {
 }
 
 /* ================================================================
-   roblox studio agent: bridge on 127.0.0.1:41932, plugin in studio
+   local helper (null_helper.js on 127.0.0.1:41932): obsidian vault + one-time chat archive.
+   optional: without it null still chats, only vault features are off.
    ================================================================ */
 const BRIDGE = "http://127.0.0.1:41932";
 const BRIDGE_TOKEN = window.NULL_BRIDGE_TOKEN || "";
-let agentContext = "";
 let vaultContext = "";
-let agentAbort = false;
-let studio = { bridge: false, connected: false, placeName: "", busy: false };
+let actionAbort = false;
+let helper = { up: false, version: 0, tokenBad: false };
 
+// opts.timeout (ms, default 5000): vault search reads every note, a cold first search on a big vault takes several seconds
 async function bridgeFetch(route, opts) {
+  opts = Object.assign({}, opts);
+  const wait = opts.timeout || 5000;
+  delete opts.timeout;
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), 5000);
+  let timedOut = false;
+  const t = setTimeout(() => { timedOut = true; ctl.abort(); }, wait);
   try {
-    const res = await fetch(BRIDGE + route, Object.assign({ cache: "no-store", signal: ctl.signal }, opts || {}, {
-      headers: Object.assign({ "Content-Type": "application/json", "X-Null-Token": BRIDGE_TOKEN }, (opts && opts.headers) || {})
+    const res = await fetch(BRIDGE + route, Object.assign({ cache: "no-store", signal: ctl.signal }, opts, {
+      headers: Object.assign({ "Content-Type": "application/json", "X-Null-Token": BRIDGE_TOKEN }, opts.headers || {})
     }));
     let body = {};
     try { body = await res.json(); } catch (e) {}
     if (!res.ok) return Object.assign({ ok: false, status: res.status, error: body.error || "http " + res.status }, body);
     return body;
   } catch (e) {
-    return { ok: false, error: "bridge not running" };
+    return { ok: false, error: timedOut ? "helper took too long (over " + Math.round(wait / 1000) + "s)" : "helper not running" };
   } finally { clearTimeout(t); }
 }
-const agentActive = () => !!(settings.agent && studio.connected);
+const VAULT_TIMEOUT = 30000;
 
-/* ---- obsidian vault (through the bridge) ---- */
+/* ---- obsidian vault (through the helper) ---- */
 let vault = { configured: false, ok: false, path: "", name: "", notes: 0, folders: [] };
 const vaultActive = () => !!(settings.vault && vault.ok);
 function vaultSummary() {
   return "vault: \"" + vault.name + "\" (" + vault.notes + " notes)" + (vault.folders.length ? ". top folders: " + vault.folders.join(", ") : "") + ".";
 }
 async function refreshVault() {
-  const r = await bridgeFetch("/vault/status");
-  if (r.ok === undefined || (r.ok === false && r.error === "bridge not running")) { vault.ok = false; renderVault(); return; }
+  if (!helper.up) { vault.ok = false; renderVault(); return; }
+  const r = await bridgeFetch("/vault/status", { timeout: VAULT_TIMEOUT });
+  if (r.ok !== true) { vault.ok = false; renderVault(); return; }
   vault.configured = !!r.configured;
   vault.ok = !!(r.configured && !r.error);
   vault.path = r.path || ""; vault.name = r.name || ""; vault.notes = r.notes || 0; vault.error = r.error || "";
   if (vault.ok) {
-    const l = await bridgeFetch("/vault/list");
+    const l = await bridgeFetch("/vault/list", { timeout: VAULT_TIMEOUT });
     const counts = {};
     for (const f of l.notes || []) { const top = f.includes("/") ? f.split("/")[0] : null; if (top) counts[top] = (counts[top] || 0) + 1; }
     vault.folders = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8).map(e => e[0]);
@@ -2631,7 +2566,7 @@ async function refreshVault() {
   renderVault();
 }
 async function setVaultPath(p, quiet) {
-  const r = await bridgeFetch("/vault/config", { method: "POST", body: JSON.stringify({ path: p }) });
+  const r = await bridgeFetch("/vault/config", { method: "POST", body: JSON.stringify({ path: p }), timeout: VAULT_TIMEOUT });
   if (!r.ok) { toast(r.error || "couldn't use that folder", "x"); return false; }
   settings.vaultPath = r.path || ""; saveSettings();
   await refreshVault();
@@ -2641,31 +2576,28 @@ async function setVaultPath(p, quiet) {
 // first run: no vault anywhere yet -> look for a folder with .obsidian in it on C: and E:
 async function autoDetectVault() {
   if (vault.configured || settings.vaultPath) return;
-  const r = await bridgeFetch("/vault/detect");
+  const r = await bridgeFetch("/vault/detect", { timeout: 15000 });
   if (r.ok && r.vaults && r.vaults.length) {
     if (await setVaultPath(r.vaults[0], true)) toast("found your obsidian vault: " + vault.name + " (" + vault.notes + " notes)", "save");
   }
-}
-async function syncBridge() {
-  // automatic sync never sends an empty key: a second NULL window without a key must not wipe the bridge's copy
-  if (groqKey) await bridgeFetch("/config/groq", { method: "POST", body: JSON.stringify({ key: groqKey }) });
-  await refreshVault();
-  if (!vault.configured && settings.vaultPath) await setVaultPath(settings.vaultPath, true);
-  else if (!vault.configured) await autoDetectVault();
 }
 function renderVault() {
   const chip = $("vaultChip");
   chip.classList.toggle("on", !!settings.vault);
   chip.classList.toggle("idle", !!settings.vault && !vault.ok);
   chip.setAttribute("aria-checked", !!settings.vault);
-  chip.title = !vault.ok ? "obsidian: no vault connected yet · set it in settings" : settings.vault ? "obsidian on: null can search, read and write " + vault.name : "obsidian off";
-  $("vaultSub").textContent = vault.ok ? (settings.vault ? "on · " : "off · ") + vault.name + " · " + vault.notes + " notes" : "no vault yet · set it in settings";
-  $("vaultVal").textContent = vault.ok ? vault.name + " · " + vault.notes + " notes" : vault.error ? "not found" : "not set";
+  const why = helper.tokenBad ? "helper rejected NULL's token · reopen null from its shortcut" : !helper.up ? "helper not running · open null from its shortcut" : "no vault yet · set it in settings";
+  chip.title = !vault.ok ? "obsidian: " + why : settings.vault ? "obsidian on: null can search, read and write " + vault.name : "obsidian off";
+  $("vaultSub").textContent = vault.ok ? (settings.vault ? "on · " : "off · ") + vault.name + " · " + vault.notes + " notes" : why;
+  $("vaultVal").textContent = vault.ok ? vault.name + " · " + vault.notes + " notes" : !helper.up ? "helper off" : vault.error ? "not found" : "not set";
   if (document.activeElement !== $("vaultPath")) $("vaultPath").value = vault.path || settings.vaultPath || "";
 }
 function setVaultMode(on) {
   settings.vault = !!on; saveSettings(); renderVault();
-  if (on && !vault.ok) { openDrawer(); setTimeout(() => $("vaultPath").focus(), 380); toast("pick your obsidian vault folder first", "x"); }
+  if (on && !vault.ok) {
+    if (!helper.up) { toast("obsidian needs the local helper: open null from its shortcut", "x"); return; }
+    openDrawer(); setTimeout(() => $("vaultPath").focus(), 380); toast("pick your obsidian vault folder first", "x");
+  }
   else toast(on ? "obsidian on: null can use " + vault.name : "obsidian off", "chip");
 }
 $("vaultChip").onclick = () => setVaultMode(!settings.vault);
@@ -2673,78 +2605,62 @@ $("vaultSave").onclick = () => setVaultPath($("vaultPath").value.trim());
 $("vaultPath").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); setVaultPath($("vaultPath").value.trim()); } });
 $("vaultDetect").onclick = async () => {
   $("vaultDetect").textContent = "looking…";
-  const r = await bridgeFetch("/vault/detect");
+  const r = await bridgeFetch("/vault/detect", { timeout: 15000 });
   $("vaultDetect").textContent = "detect";
-  if (!r.ok) { toast(r.error === "bridge not running" ? "the bridge isn't running. open null from its shortcut" : (r.error || "detect failed"), "x"); return; }
+  if (!r.ok) { toast(r.error === "helper not running" ? "the helper isn't running. open null from its shortcut" : (r.error || "detect failed"), "x"); return; }
   if (!r.vaults.length) { toast("no folder with a .obsidian inside found on C: or E:", "x"); return; }
   await setVaultPath(r.vaults[0]);
   if (r.vaults.length > 1) toast("also found: " + r.vaults.slice(1, 3).join(", "), "chip");
 };
 
-let agentAutoChecked = false;
-async function pollStudio() {
-  if (document.hidden) return;
+/* ---- helper connection: checked at boot, when the window comes back, and every 30s while it's down.
+   (this used to piggyback on the roblox studio poll; now the vault stands on its own.) ---- */
+let helperTimer = 0;
+async function checkHelper() {
   const r = await bridgeFetch("/status");
-  const was = studio.connected;
-  const bridgeWas = studio.bridge;
-  studio.bridge = r.ok === true || r.status === 401;
-  if (studio.bridge && !bridgeWas && !studio.tokenBad && r.status !== 401) syncBridge();
-  // the bridge keeps the groq key in memory only: after a bridge restart, hand it over again
-  else if (r.ok === true && r.groqKey === false && groqKey) bridgeFetch("/config/groq", { method: "POST", body: JSON.stringify({ key: groqKey }) });
-  studio.connected = r.ok === true && !!r.studio;
-  studio.placeName = r.placeName || "";
-  studio.tokenBad = r.status === 401;
-  renderStudio();
-  if (studio.connected && !was && !agentAutoChecked) {
-    agentAutoChecked = true;
-    if (!settings.agent && !settings.agentOffByUser) setAgent(true, true);
-  }
+  const was = helper.up;
+  helper.up = r.ok === true;
+  helper.version = r.version || 0;
+  helper.tokenBad = r.status === 401;
+  if (helper.up && !was) {
+    await refreshVault();
+    if (!vault.configured && settings.vaultPath) await setVaultPath(settings.vaultPath, true);
+    else if (!vault.configured) await autoDetectVault();
+    archiveLegacyChats();
+  } else if (!helper.up && was) { vault.ok = false; renderVault(); }
+  else renderVault();
+  clearTimeout(helperTimer);
+  if (!helper.up) helperTimer = setTimeout(checkHelper, 30000);
 }
-function renderStudio() {
-  const pill = $("studioPill");
-  pill.classList.toggle("on", studio.connected);
-  pill.classList.toggle("busy", studio.busy);
-  $("studioText").textContent = "studio";
-  pill.title = studio.connected ? "roblox studio: " + (studio.placeName || "connected") + " · click for setup"
-    : studio.tokenBad ? "bridge rejected NULL's token. close NULL and reopen it from the shortcut."
-    : studio.bridge ? "bridge running, waiting for studio · click for setup" : "bridge not running · click for setup";
-  const chip = $("agentChip");
-  chip.classList.toggle("on", !!settings.agent);
-  chip.classList.toggle("idle", !!settings.agent && !studio.connected);
-  chip.setAttribute("aria-checked", !!settings.agent);
-  chip.title = settings.agent ? (studio.connected ? "agent mode on: null can build in studio" : "agent mode on, but studio isn't connected") : "agent mode off";
-  $("agentSub").textContent = (settings.agent ? "on · " : "off · ") + (studio.connected ? "connected to " + (studio.placeName || "studio") : studio.bridge ? "waiting for studio" : "bridge not running");
-  $("connBridge").classList.toggle("ok", studio.bridge && !studio.tokenBad);
-  $("connBridge").lastElementChild.textContent = studio.tokenBad ? "bridge: token mismatch" : studio.bridge ? "bridge: running" : "bridge: not running";
-  $("connStudio").classList.toggle("ok", studio.connected);
-  $("connStudio").lastElementChild.textContent = studio.connected ? "studio: " + (studio.placeName || "connected") : "studio: waiting";
-  $("setAgent").checked = !!settings.agent;
-}
-function setAgent(on, auto) {
-  settings.agent = !!on;
-  if (!auto) settings.agentOffByUser = !on;   // a manual "off" sticks: no auto-on until you turn it on again
-  saveSettings(); renderStudio();
-  if (auto) { toast("studio connected · agent on (" + (studio.placeName || "studio") + ")", "chip"); return; }
-  if (on && !studio.connected) { openStudioModal(); toast("agent mode on. connect studio to let null build", "x"); }
-  else toast(on ? "agent mode on. null can build in " + (studio.placeName || "studio") : "agent mode off", "chip");
-}
-function openStudioModal() { closeMenu(false); pollStudio(); $("studioModal").classList.add("open"); $("studioScrim").classList.add("open"); }
-function closeStudioModal() { $("studioModal").classList.remove("open"); $("studioScrim").classList.remove("open"); }
-$("studioPill").onclick = openStudioModal;
-$("agentChip").onclick = () => setAgent(!settings.agent);
-$("studioClose").onclick = closeStudioModal;
-$("studioDone").onclick = closeStudioModal;
-$("studioScrim").onclick = closeStudioModal;
-$("setAgent").addEventListener("change", e => setAgent(e.target.checked));
-setInterval(pollStudio, 2500);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) pollStudio(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkHelper(); });
 
-async function fetchStudioContext() {
-  const r = await bridgeFetch("/snapshot");
-  return r.ok ? CORE.studioContext(r) : "";
+/* ---- one-time archive of the roblox-era chats (phase 1) ----
+   every chat that existed before the refactor goes to E:\NULL\archive_roblox\ through the helper.
+   the chats are only cleared here after the helper confirms a verified write; without the helper nothing changes. */
+const LS_MIGRATIONS = "null_migrations";
+let archiving = false;
+async function archiveLegacyChats() {
+  const done = loadJSON(LS_MIGRATIONS, {});
+  if (done.robloxArchive || archiving) return;
+  if (!sessions.length) { done.robloxArchive = { at: Date.now(), count: 0 }; saveJSON(LS_MIGRATIONS, done); return; }
+  if (!helper.up || helper.version < 3) return;   // try again next time the helper shows up
+  archiving = true;
+  const snapshot = sessions.slice();
+  const r = await bridgeFetch("/archive/chats", { method: "POST", body: JSON.stringify({ sessions: snapshot, memories }), timeout: VAULT_TIMEOUT });
+  archiving = false;
+  if (!r.ok || r.count !== snapshot.length) { toast("couldn't archive old chats (" + (r.error || "unknown") + "). they stay here for now.", "x"); return; }
+  if (generating) stopGeneration();
+  const ids = new Set(snapshot.map(s => s.id));
+  sessions = sessions.filter(s => !ids.has(s.id));   // a chat started meanwhile survives
+  saveSessions();
+  done.robloxArchive = { at: Date.now(), count: r.count, file: r.file };
+  saveJSON(LS_MIGRATIONS, done);
+  if (currentId && ids.has(currentId)) newChat(); else renderHistory();
+  updateStorageHint();
+  toast("archived " + r.count + " old chats to " + r.file + ". clean slate.", "save");
 }
 
-const stepVerb = { write_script: "write", create_instance: "create", set_properties: "set", delete_instance: "delete", read_script: "read", vault_write: "save note", vault_search: "search vault", vault_read: "read note" };
+const stepVerb = { vault_write: "save note", vault_search: "search vault", vault_read: "read note", invalid: "bad action" };
 function renderSteps(actions) {
   const box = document.createElement("div");
   box.className = "steps";
@@ -2761,24 +2677,11 @@ function renderSteps(actions) {
   }
   return box;
 }
-async function bridgeCommand(a) {
-  const queued = await bridgeFetch("/command", { method: "POST", body: JSON.stringify(a) });
-  if (!queued.ok || !queued.id) return { ok: false, message: queued.error || "bridge refused it" };
-  const started = Date.now();
-  while (Date.now() - started < 35000) {
-    if (agentAbort) return { ok: false, message: "stopped" };
-    await new Promise(r => setTimeout(r, 250));
-    const r = await bridgeFetch("/result?id=" + encodeURIComponent(queued.id));
-    if (r.done) return r;
-  }
-  return { ok: false, message: "studio didn't answer in time" };
-}
 
-// run one batch of actions, show pills as they land, then hand results back to null for the next step
-// obsidian actions go straight to the bridge's vault endpoints
+// obsidian actions go straight to the helper's vault endpoints
 async function runVaultAction(a) {
   if (a.type === "vault_search") {
-    const r = await bridgeFetch("/vault/list?q=" + encodeURIComponent(a.query) + "&limit=6");
+    const r = await bridgeFetch("/vault/list?q=" + encodeURIComponent(a.query) + "&limit=6", { timeout: VAULT_TIMEOUT });
     if (!r.ok) return { ok: false, message: r.error || "vault search failed" };
     const hits = r.results || [];
     return { ok: true, message: "searched vault: \u201c" + a.query + "\u201d · " + hits.length + (hits.length === 1 ? " note" : " notes"),
@@ -2786,25 +2689,21 @@ async function runVaultAction(a) {
   }
   if (a.type === "vault_read") {
     const file = /\.md$/i.test(a.file) ? a.file : a.file + ".md";
-    const r = await bridgeFetch("/vault/read?file=" + encodeURIComponent(file));
+    const r = await bridgeFetch("/vault/read?file=" + encodeURIComponent(file), { timeout: VAULT_TIMEOUT });
     if (!r.ok) return { ok: false, message: r.error || "couldn't read that note" };
     const text = r.content.length > 8000 ? r.content.slice(0, 8000) + "\n… (trimmed)" : r.content;
     return { ok: true, message: "read note: " + r.file, report: "note " + r.file + ":\n```markdown\n" + text + "\n```" };
   }
   if (a.type === "vault_write") {
-    const r = await bridgeFetch("/vault/write", { method: "POST", body: JSON.stringify({ title: a.title, folder: a.folder || "", content: a.content }) });
+    const r = await bridgeFetch("/vault/write", { method: "POST", body: JSON.stringify({ title: a.title, folder: a.folder || "", content: a.content }), timeout: VAULT_TIMEOUT });
     if (!r.ok) return { ok: false, message: r.error || "couldn't save the note" };
     return { ok: true, message: "saved to Obsidian: " + r.file + (r.created ? "" : " (appended)") };
   }
   return { ok: false, message: "unknown vault action" };
 }
-async function runAgentStep(s, m, msgEl, actions, step) {
+// run one batch of vault actions, show pills as they land. reads (or failures) hand results back to null for one more step
+async function runVaultStep(s, m, msgEl, actions, step) {
   setGenerating(true);
-  const touchesStudio = actions.some(a => a.kind === "studio");
-  if (touchesStudio) { studio.busy = true; renderStudio(); }
-  // output errors before this batch, so the check afterwards only reacts to new ones
-  const writes = actions.some(a => a.type === "write_script" || a.type === "create_instance");
-  const errorsBefore = writes ? ((await bridgeFetch("/snapshot")).recentOutputErrors || []) : [];
   const report = [];
   const paintSteps = () => {
     if (!msgEl || !msgEl.isConnected) return;
@@ -2815,60 +2714,20 @@ async function runAgentStep(s, m, msgEl, actions, step) {
   };
   for (let k = 0; k < actions.length; k++) {
     const a = actions[k], view = m.actions[k];
-    if (agentAbort) { view.state = "fail"; view.message = "stopped"; continue; }
+    if (actionAbort) { view.state = "fail"; view.message = "stopped"; continue; }
     const bad = CORE.validateAction(a);
-    const r = bad ? { ok: false, message: bad } : a.kind === "vault" ? await runVaultAction(a) : await bridgeCommand(a);
+    const r = bad ? { ok: false, message: bad } : await runVaultAction(a);
     view.state = r.ok ? "ok" : "fail";
     view.message = r.message || "";
     paintSteps();
-    const target = (r.data && r.data.path) || a.path || a.parent || "";
     if (r.report) report.push((r.ok ? "✓ " : "✗ ") + r.report);
-    else if (a.type === "read_script" && r.ok && r.data && typeof r.data.source === "string") {
-      const src = r.data.source.length > 12000 ? r.data.source.slice(0, 12000) + "\n-- (trimmed)" : r.data.source;
-      report.push("✓ read " + target + " (" + (r.data.className || "script") + "):\n```lua\n" + src + "\n```");
-    } else {
-      report.push((r.ok ? "✓ " : "✗ ") + (a.type || "?") + " " + target + ": " + (r.message || (r.ok ? "ok" : "failed")));
-    }
+    else report.push((r.ok ? "✓ " : "✗ ") + (a.type || "?") + " " + (a.title || a.file || a.query || "") + ": " + (r.message || (r.ok ? "ok" : "failed")));
   }
   touchSession(s); saveSessions();
-  if (touchesStudio) { studio.busy = false; renderStudio(); }
   const failed = m.actions.filter(x => x.state === "fail").length;
-  if (agentAbort) { setGenerating(false); renderHistory(); return; }
-  // lean loop: another model call only when null read something it now has to use, or something failed.
-  // pure writes already carry their summary in the same reply, so no extra request (saves tpm).
-  const needMore = failed > 0 || actions.some(CORE.isReadAction);
-  if (!needMore) {
-    // auto-verify: ~0.8s after writes land, look at studio's output. a fresh error gets one self-fix pass per message
-    const sinceAsk = s.messages.slice(s.messages.map(x => x.role === "user" && !x.tool).lastIndexOf(true) + 1);
-    const okWrites = m.actions.filter((x, k) => x.state === "ok" && (actions[k].type === "write_script" || actions[k].type === "create_instance"));
-    if (okWrites.length && step < AGENT_MAX_STEPS && !agentAbort && !sinceAsk.some(x => x.tool && x.verify)) {
-      if (msgEl && msgEl.isConnected) { m.actions.push({ type: "verify", path: "studio output", state: "run", message: "" }); paintSteps(); }
-      let check = "";
-      const writesDone = Date.now();
-      for (const wait of [800, 900, 1200]) {
-        await new Promise(r => setTimeout(r, wait));
-        if (agentAbort) break;
-        const snap = await bridgeFetch("/snapshot");
-        check = CORE.outputCheck(errorsBefore, snap.recentOutputErrors || [], okWrites.map(x => x.path));
-        // stop early once studio has pushed a snapshot taken after the writes and it's clean
-        if (check || (snap.updated && snap.updated > writesDone + 200)) break;
-      }
-      const v = m.actions[m.actions.length - 1];
-      if (v && v.type === "verify") { v.state = check ? "fail" : "ok"; v.message = check ? "new error in output, fixing" : "output clean"; paintSteps(); }
-      touchSession(s); saveSessions();
-      if (check && !agentAbort) {
-        s.messages.push({ role: "user", tool: true, verify: true, step, content: check });
-        saveSessions();
-        if (s.id === currentId) appendEl(buildMsg(s.messages[s.messages.length - 1], s.messages.length - 1));
-        follow();
-        toast("studio output shows a new error, null is fixing it", "x");
-        await generate(s, step + 1);
-        return;
-      }
-    }
-    setGenerating(false); renderHistory(); updateMeter(); return;
-  }
-  s.messages.push({ role: "user", tool: true, step, content: CORE.toolReport(step, report, step >= AGENT_MAX_STEPS) });
+  // writes already carry their summary in the same reply: another model call only after a read or a failure
+  if (actionAbort || !(failed > 0 || actions.some(CORE.isReadAction))) { setGenerating(false); renderHistory(); updateMeter(); return; }
+  s.messages.push({ role: "user", tool: true, step, content: CORE.toolReport(step, report, step >= ACTION_MAX_STEPS) });
   saveSessions();
   if (s.id === currentId) appendEl(buildMsg(s.messages[s.messages.length - 1], s.messages.length - 1));
   follow();
@@ -3054,7 +2913,6 @@ function initGroqKey() {
   let t = 0;
   inp.addEventListener("input", () => {
     groqKey = inp.value.trim();
-    bridgeFetch("/config/groq", { method: "POST", body: JSON.stringify({ key: groqKey }) });
     try { if (groqKey) localStorage.setItem(LS_GROQ, groqKey); else localStorage.removeItem(LS_GROQ); } catch (e) {}
     renderGroqKey(); renderStatus();
     clearTimeout(t);
@@ -3322,7 +3180,6 @@ document.addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
   if (e.key === "Escape") {
     if (menuOpen()) { closeMenu(true); return; }
-    if ($("studioModal").classList.contains("open")) { closeStudioModal(); return; }
     if ($("drawer").classList.contains("open")) { closeDrawer(); return; }
     if (generating) { stopGeneration(); return; }
     if (editing) { pendingEditCancel(); return; }
@@ -3355,9 +3212,8 @@ setGenerating(false);
 autosize();
 promptEl.focus();
 renderStatus();
-renderStudio();
 renderVault();
-pollStudio();
+checkHelper();
 verifyModels(true);
 requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove("booting")));
 </script>
