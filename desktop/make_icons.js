@@ -1,7 +1,8 @@
-// crisp NULL icons from the 1920x1080 white-on-black wordmark, no dependencies.
-// exact area-average downsampling, glyph top/bottom snapped to whole pixels, and a contrast
-// curve at 16-32 px so thin strokes come out solid instead of faint grey lines.
-// usage: node desktop/make_icons.js logo.png <outdir>   (then pack the 16-256 frames into null_v2.ico)
+// NULL app icon: the N from the logo, white on a black rounded tile with a thin grey edge.
+// renders every size from logo.png with exact area-average sampling (smooth at 16 px too),
+// packs null_v2.ico (16-256) and writes the web icons. no dependencies.
+// usage: node desktop/make_icons.js            (reads logo.png, writes null_v2.ico and icons/)
+//        node desktop/make_icons.js <preview.png>   (also writes a sheet of every size, zoomed)
 "use strict";
 const fs = require("fs"), path = require("path"), zlib = require("zlib");
 
@@ -66,107 +67,86 @@ function boxSample(img, x0, y0, x1, y1) {
   return area ? sum / area : 0;
 }
 
-function bbox(img) {
-  let x0 = img.w, y0 = img.h, x1 = -1, y1 = -1;
-  for (let y = 0; y < img.h; y++) for (let x = 0; x < img.w; x++) if (img.lum[y * img.w + x] > 0.5) {
-    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-  }
-  return { x0, y0, x1: x1 + 1, y1: y1 + 1 };
-}
 
-// taskbar sizes: the wordmark drawn on the pixel grid (like a hinted font), N wider than U and L as in the logo.
-// spec: letter height H, stroke s, widths of N, U, L, gap between letters
-const HINT = {
-  16: { H: 5, s: 1, N: 4, U: 3, L: 3, g: 1 },
-  20: { H: 5, s: 1, N: 5, U: 4, L: 3, g: 1 },
-  24: { H: 6, s: 1, N: 6, U: 4, L: 4, g: 1 },
-  32: { H: 7, s: 1, N: 8, U: 6, L: 5, g: 2 },
-  40: { H: 8, s: 1, N: 10, U: 7, L: 6, g: 2 },
-  48: { H: 9, s: 2, N: 12, U: 9, L: 8, g: 2 }
-};
-function hinted(S) {
-  const p = HINT[S], { H, s } = p, grid = Array.from({ length: H }, () => new Float64Array(S));
-  const total = p.N + p.U + 2 * p.L + 3 * p.g, x0 = Math.floor((S - total) / 2), y0 = Math.round((S - H) / 2);
-  const put = (x, y, v = 1) => { if (y >= 0 && y < H && x >= 0 && x < S) grid[y][x] = Math.max(grid[y][x], v); };
-  let x = x0;
-  // N: two posts and a diagonal from the top of the left post to the bottom of the right one
-  for (let y = 0; y < H; y++) for (let i = 0; i < s; i++) { put(x + i, y); put(x + p.N - 1 - i, y); }
-  for (let y = 0; y < H; y++) {
-    const t = H === 1 ? 0 : y / (H - 1), cx = s + t * (p.N - 2 * s - 1 + 1) - 0.5;
-    for (let i = 0; i < s; i++) { const xx = cx + i - (s - 1) / 2; const fl = Math.floor(xx), fr = xx - fl;
-      put(x + Math.round(xx), y); }
+const ROOT = path.join(__dirname, "..");
+const TILE = [0, 0, 0], EDGE = [0.24, 0.24, 0.24], GLYPH = [1, 1, 1];
+
+// find the first letter (the N): the first run of lit columns inside the wordmark
+function findN(img) {
+  let y0 = img.h, y1 = -1, x0 = -1, x1 = -1;
+  for (let x = 0; x < img.w && x1 < 0; x++) {
+    let on = false;
+    for (let y = 0; y < img.h; y++) if (img.lum[y * img.w + x] > 0.5) { on = true; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (on && x0 < 0) x0 = x;
+    if (!on && x0 >= 0) x1 = x;
   }
-  x += p.N + p.g;
-  // U: two posts, a base, softened bottom corners
-  for (let y = 0; y < H; y++) for (let i = 0; i < s; i++) { put(x + i, y); put(x + p.U - 1 - i, y); }
-  for (let i = 0; i < s; i++) for (let xx = 0; xx < p.U; xx++) put(x + xx, H - 1 - i);
-  if (H >= 5) { grid[H - 1][x] = 0.45; grid[H - 1][x + p.U - 1] = 0.45; }
-  x += p.U + p.g;
-  // L, L: a post and a foot
-  for (let k = 0; k < 2; k++) {
-    for (let y = 0; y < H; y++) for (let i = 0; i < s; i++) put(x + i, y);
-    for (let i = 0; i < s; i++) for (let xx = 0; xx < p.L; xx++) put(x + xx, H - 1 - i);
-    x += p.L + p.g;
+  if (x0 < 0) throw new Error("no letter found in the logo");
+  return { x0, y0, x1, y1: y1 + 1 };
+}
+// share of pixel (x,y) inside a rounded square of side S at (ox,oy) with corner radius r, 4x4 supersampled
+function tileCov(S, x, y, r, ox = 0, oy = 0) {
+  let c = 0;
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+    const px = x - ox + (i + 0.5) / 4, py = y - oy + (j + 0.5) / 4;
+    if (px < 0 || py < 0 || px > S || py > S) continue;
+    const dx = Math.max(r - px, 0, px - (S - r)), dy = Math.max(r - py, 0, py - (S - r));
+    if (dx * dx + dy * dy <= r * r) c++;
   }
+  return c / 16;
+}
+function render(img, N, S) {
+  const fill = S <= 20 ? 0.68 : S <= 32 ? 0.64 : 0.6;          // the N's width as a share of the icon
+  const bw = N.x1 - N.x0, bh = N.y1 - N.y0, k = S * fill / bw;
+  const left = (S - bw * k) / 2, top = (S - bh * k) / 2;
+  const r = S * 0.22, e = Math.max(1, S / 48);                // corner radius, edge width
   const out = Buffer.alloc(S * S * 4);
-  for (let yy = 0; yy < S; yy++) for (let xx = 0; xx < S; xx++) {
-    const v = (yy >= y0 && yy < y0 + H) ? grid[yy - y0][xx] : 0, o = (yy * S + xx) * 4, c = Math.round(v * 255);
-    out[o] = out[o + 1] = out[o + 2] = c; out[o + 3] = 255;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const a = tileCov(S, x, y, r), inner = tileCov(S - 2 * e, x, y, r - e, e, e);
+    const g = Math.min(1, 1.08 * boxSample(img, N.x0 + (x - left) / k, N.y0 + (y - top) / k, N.x0 + (x + 1 - left) / k, N.y0 + (y + 1 - top) / k));
+    const o = (y * S + x) * 4;
+    for (let c = 0; c < 3; c++) {
+      const base = EDGE[c] + (TILE[c] - EDGE[c]) * (a ? inner / a : 0);
+      out[o + c] = Math.round(255 * (base + (GLYPH[c] - base) * g * (a ? inner / a : 0)));
+    }
+    out[o + 3] = Math.round(255 * a);
   }
   return out;
 }
-
-function render(img, bb, S) {
-  if (HINT[S]) return hinted(S);
-  const bw = bb.x1 - bb.x0, bh = bb.y1 - bb.y0;
-  // how much of the square the word spans: nearly edge to edge when tiny, more air when large
-  const fill = S <= 24 ? 0.94 : S <= 32 ? 0.9 : S <= 64 ? 0.86 : 0.78;
-  // snap the word's height to whole pixels so its top and bottom edges land on pixel boundaries
-  const hPx = Math.max(2, Math.floor((S * fill) * bh / bw));
-  const k = hPx / bh;                         // dest px per source px
-  const top = Math.round((S - hPx) / 2);
-  const left = (S - bw * k) / 2;              // horizontal centring may be fractional
-  const small = S <= 32;
-  const out = Buffer.alloc(S * S * 4);
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const sx0 = bb.x0 + (x - left) / k, sx1 = bb.x0 + (x + 1 - left) / k;
-    const sy0 = bb.y0 + (y - top) / k, sy1 = bb.y0 + (y + 1 - top) / k;
-    let v = boxSample(img, sx0, sy0, sx1, sy1);
-    if (S <= 64) v = Math.min(1, Math.max(0, (v - 0.08) / (0.75 - 0.08)));   // levels: kill the grey fringe, make thin strokes solid
-    const c = Math.round(v * 255), o = (y * S + x) * 4;
-    out[o] = out[o + 1] = out[o + 2] = c; out[o + 3] = 255;
-  }
-  return out;
+function packIco(frames) {   // [{ size, png }] -> .ico with PNG frames
+  const head = Buffer.alloc(6 + 16 * frames.length);
+  head.writeUInt16LE(0, 0); head.writeUInt16LE(1, 2); head.writeUInt16LE(frames.length, 4);
+  let offset = head.length;
+  frames.forEach(({ size, png }, i) => {
+    const o = 6 + 16 * i;
+    head[o] = size >= 256 ? 0 : size; head[o + 1] = size >= 256 ? 0 : size;
+    head.writeUInt16LE(1, o + 4); head.writeUInt16LE(32, o + 6);
+    head.writeUInt32LE(png.length, o + 8); head.writeUInt32LE(offset, o + 12);
+    offset += png.length;
+  });
+  return Buffer.concat([head, ...frames.map(f => f.png)]);
 }
 
-const [src, outDir] = process.argv.slice(2);
-const img = decodePng(fs.readFileSync(src));
-const bb = bbox(img);
-console.log("source", img.w + "x" + img.h, "wordmark bbox", JSON.stringify(bb));
-fs.mkdirSync(outDir, { recursive: true });
-const SIZES = [16, 20, 24, 32, 40, 48, 64, 96, 128, 192, 256, 512];
-const rendered = {};
-for (const S of SIZES) {
-  rendered[S] = render(img, bb, S);
-  fs.writeFileSync(path.join(outDir, "null-" + S + ".png"), encodePng(S, S, rendered[S]));
+const img = decodePng(fs.readFileSync(path.join(ROOT, "logo.png")));
+const N = findN(img);
+for (let y = 0; y < img.h; y++) for (let x = 0; x < img.w; x++) if (x < N.x0 - 2 || x >= N.x1 + 2) img.lum[y * img.w + x] = 0;   // only the N
+const px = {}, png = {};
+for (const S of [16, 20, 24, 32, 40, 48, 64, 96, 128, 192, 256, 512]) { px[S] = render(img, N, S); png[S] = encodePng(S, S, px[S]); }
+fs.writeFileSync(path.join(ROOT, "null_v2.ico"), packIco([16, 20, 24, 32, 40, 48, 64, 96, 128, 256].map(size => ({ size, png: png[size] }))));
+fs.mkdirSync(path.join(ROOT, "icons"), { recursive: true });
+for (const S of [32, 192, 256, 512]) fs.writeFileSync(path.join(ROOT, "icons", "null-" + S + ".png"), png[S]);
+console.log("N at", JSON.stringify(N), "· null_v2.ico (16-256) and icons/ written");
+
+if (process.argv[2]) {   // preview: real sizes on a taskbar-like background, then 16/24/32 zoomed 6x
+  const BG = [28, 34, 44], show = [16, 20, 24, 32, 40, 48], Z = 6, pad = 14;
+  const W = pad + show.reduce((a, s) => a + s + pad, 0) + [16, 24, 32].reduce((a, s) => a + s * Z + pad, 0), H = 32 * Z + 2 * pad;
+  const sheet = Buffer.alloc(W * H * 4);
+  for (let i = 0; i < W * H; i++) { sheet[i * 4] = BG[0]; sheet[i * 4 + 1] = BG[1]; sheet[i * 4 + 2] = BG[2]; sheet[i * 4 + 3] = 255; }
+  const blit = (S, ox, oy, z) => { for (let y = 0; y < S * z; y++) for (let x = 0; x < S * z; x++) {
+    const q = (Math.floor(y / z) * S + Math.floor(x / z)) * 4, a = px[S][q + 3] / 255, d = ((oy + y) * W + ox + x) * 4;
+    for (let c = 0; c < 3; c++) sheet[d + c] = Math.round(BG[c] * (1 - a) + px[S][q + c] * a);
+  } };
+  let ox = pad;
+  for (const S of show) { blit(S, ox, pad, 1); ox += S + pad; }
+  for (const S of [16, 24, 32]) { blit(S, ox, pad, Z); ox += S * Z + pad; }
+  fs.writeFileSync(process.argv[2], encodePng(W, H, sheet));
 }
-// preview sheet: 16/24/32/48 blown up 8x with nearest neighbour, so every pixel can be inspected
-const show = [16, 20, 24, 32, 40, 48], Z = 6, pad = 16;
-const PW = show.reduce((a, s) => a + s * Z + pad, pad), PH = 48 * Z + 3 * pad + 48;
-const sheet = Buffer.alloc(PW * PH * 4);
-for (let i = 0; i < PW * PH; i++) { sheet[i * 4] = sheet[i * 4 + 1] = 40; sheet[i * 4 + 2] = 60; sheet[i * 4 + 3] = 255; }
-let ox = pad;
-for (const S of show) {
-  for (let y = 0; y < S * Z; y++) for (let x = 0; x < S * Z; x++) {
-    const s = ((Math.floor(y / Z) * S) + Math.floor(x / Z)) * 4, d = ((pad + y) * PW + ox + x) * 4;
-    sheet[d] = rendered[S][s]; sheet[d + 1] = rendered[S][s + 1]; sheet[d + 2] = rendered[S][s + 2];
-  }
-  // and at real size underneath
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const s2 = (y * S + x) * 4, d = ((pad * 2 + 48 * Z + y) * PW + ox + x) * 4;
-    sheet[d] = rendered[S][s2]; sheet[d + 1] = rendered[S][s2 + 1]; sheet[d + 2] = rendered[S][s2 + 2];
-  }
-  ox += S * Z + pad;
-}
-fs.writeFileSync(path.join(outDir, "preview.png"), encodePng(PW, PH, sheet));
-console.log("wrote", SIZES.join(", "), "+ preview.png");

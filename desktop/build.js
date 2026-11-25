@@ -19,5 +19,9 @@ packager({
   prune: true,
   ignore: p => !keep(p.replace(/\\/g, "/")),
   win32metadata: { CompanyName: "NULL", FileDescription: "NULL", ProductName: "NULL", InternalName: "NULL", OriginalFilename: "NULL.exe" }
-}).then(paths => console.log("built: " + paths.map(p => path.join(p, "NULL.exe")).join(", ")))
+}).then(paths => {
+  // the icon beside the exe too: the taskbar and Desktop shortcuts take their icon from this file
+  for (const p of paths) require("fs").copyFileSync(path.join(ROOT, "null_v2.ico"), path.join(p, "NULL_app.ico"));
+  console.log("built: " + paths.map(p => path.join(p, "NULL.exe")).join(", "));
+})
   .catch(e => { console.error(e.message); process.exit(1); });
