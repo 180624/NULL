@@ -1,0 +1,697 @@
+# NULL — Codebase Audit
+
+> **Purpose:** understand what NULL is today before turning it into *"the AI that remembers every decision behind your project."*
+> **Date:** 2026-11-25 · **Scope:** everything in `E:\NULL` plus what it installs elsewhere.
+> **Status:** investigation only. No existing file was changed to write this.
+
+---
+
+## 0. Summary
+
+NULL is a **single-page web app with no build step**. It runs as one HTML file (`NULL.html`) in an Edge "app" window, plus one shared logic file (`null_core.js`) and a small Node.js helper (`studio_bridge.js`). It has no framework and no npm packages. Everything it stores lives in the browser's `localStorage`.
+
+The good news: about **60–70% of the app is reusable as-is**. That covers the UI shell, chat, streaming, model failover, attachments, Markdown rendering, settings, import/export and the + menu. Its "shared pure logic file" pattern is also exactly the right shape for a deterministic Project State engine.
+
+The hard parts:
+
+1. **The Roblox code is tangled with things you want to keep.** The Obsidian vault only works through the Roblox bridge. It only starts because the *Studio* polling loop starts it. It also runs actions through the *Studio agent* loop. So Roblox cannot simply be deleted. It has to be **unhooked in a specific order** (§6).
+2. **Today the AI writes to memory and to Obsidian directly**, using hidden tags, with no approval step. That is the exact opposite of the new rule ("AI must never directly modify project memory"). These two features need redesigning, not just reusing.
+3. **Storage won't hold project history.** `localStorage` is capped at about 5 MB and already holds every chat, including attached files. Versioned Project State needs a real store (§9.5).
+4. **Security:** a Groq API key is sitting in a plain text file in the project folder (§5, item 1). All keys live in `localStorage` on a `file://` page.
+5. **There is no git repository.** Before a big refactor this is the single biggest practical risk. Phase 0 fixes it in five minutes.
+
+---
+
+## 1. Current architecture and technology stack
+
+### 1.1 Stack
+
+| Layer | Technology | Notes |
+|---|---|---|
+| UI | Hand-written HTML + CSS + vanilla JavaScript in **one file** | `NULL.html`, about 3,360 lines: roughly 660 CSS, 230 HTML, 2,460 JS |
+| Shared logic | `null_core.js`, a "UMD" module | Works both as a `<script>` in the browser (`window.NULL_CORE`) and as `require()` in Node. Pure functions only: no DOM, no storage, no network |
+| Local helper | `studio_bridge.js`: Node.js, built-in modules only | HTTP server on `127.0.0.1:41932`. Relays to Roblox Studio and reads/writes the Obsidian vault |
+| Launcher | `Launch_NULL.vbs` | Starts the bridge hidden, then opens `NULL.html` with `msedge --app=file:///...` |
+| Roblox side | `NullAgent.lua` | Studio plugin. The bridge copies it into `%LOCALAPPDATA%\Roblox\Plugins` on every start |
+| AI | Groq (primary), Gemini / Cerebras / any OpenAI-compatible endpoint (backup) | All called **directly from the browser** with `fetch` and streaming (SSE) |
+| Storage | Browser `localStorage` | 9 keys, listed in §8 |
+| Tests | `train_eval.js` | An 80-scenario benchmark, entirely Roblox-specific |
+| Dependencies | **None** | No npm, no CDN, no fonts downloaded. This is a real strength; keep it |
+
+**Words used above:**
+- **UMD:** a way of writing a JS file so it loads in both the browser and Node.
+- **SSE / streaming:** the server sends the answer piece by piece, so text appears as it's generated.
+
+### 1.2 How the pieces talk
+
+```
+┌──────────────────────────── Edge --app window (file:// origin) ────────────────────────────┐
+│ NULL.html                                                                                  │
+│   UI: sidebar · thread · composer (+ menu) · settings drawer · canvas · studio modal       │
+│   state: settings / sessions / memories / keys  ──►  localStorage                          │
+│   uses window.NULL_CORE (null_core.js): prompts, message building, tag parser, lint        │
+└───────┬───────────────────────────────┬───────────────────────────────────┬────────────────┘
+        │ HTTPS (Bearer key)            │ HTTPS (Bearer key)                │ HTTP + X-Null-Token
+        ▼                               ▼                                   ▼
+  api.groq.com                Gemini / Cerebras / custom          studio_bridge.js (127.0.0.1:41932)
+  (main, max, flash,          (only when Groq can't answer,         ├─ /status, /snapshot, /command, /poll, /result ◄──► NullAgent.lua (Roblox Studio)
+   vision)                     or picked by hand)                   ├─ /vault/*  ──► Obsidian vault folder on disk
+                                                                    └─ /config/groq (holds the Groq key in memory for train_eval.js)
+```
+
+### 1.3 Life of one message
+
+From `send()` at `NULL.html:2153` to `generate()` at `NULL.html:2194`:
+
+1. The user message is saved into the current session (`localStorage`). Text attachments are saved inline; images are kept only in memory.
+2. If Studio agent mode is on, NULL fetches a Studio snapshot. If vault mode is on, it adds a one-line vault summary.
+3. `CORE.buildMessages()` (`null_core.js:499`) assembles the request:
+   - the system prompt (persona, optional Roblox rules, agent rules, blueprints, vault rules, memories)
+   - the two persona examples
+   - the history, with older turns "lightened" (code blocks folded) and trimmed to a token budget
+4. `streamGroq()` (`NULL.html:2409`) tries the picked Groq model, then the others (failover). Then it tries `streamBackup()` (`NULL.html:2551`) under defined conditions.
+5. While streaming, hidden tags are stripped from what you see (`CORE.stripTags`, `null_core.js:404`).
+6. At the end:
+   - `[[MEMORY: …]]` tags become saved memories **automatically**.
+   - `[[STUDIO_ACTION]]` / `[[VAULT_*]]` tags become actions run by `runAgentStep()` (`NULL.html:2801`). That can trigger up to 6 more model calls.
+
+---
+
+## 2. File and folder structure
+
+| File | Size | What it is | Verdict |
+|---|---|---|---|
+| `NULL.html` | 205 KB | The whole app | **Keep, refactor gradually** |
+| `null_core.js` | 45 KB | Prompts, message builder, tag parser, Luau lint, blueprints | **Keep the file, remove about half of it** (Roblox parts) |
+| `studio_bridge.js` | 21 KB | Local helper: Studio relay **and** Obsidian vault | **Keep, slim to a "local helper"** (remove Studio routes) |
+| `Launch_NULL.vbs` | 2 KB | Launcher | **Keep** (update comments and the bridge name later) |
+| `bridge_token.txt` / `bridge_token.js` | tiny | Secret shared by helper and app; generated by the bridge | Keep (generated; never commit) |
+| `bridge_config.json` | tiny | Saved vault path | Keep |
+| `studio_bridge.log` | tiny | Helper log | Keep (generated) |
+| `logo.png`, `logo.ico`, `null_v2.ico` | — | Branding | Keep |
+| `NullAgent.lua` | 19 KB | Roblox Studio plugin source | **Legacy:** archive |
+| `train_eval.js` | 76 KB | Roblox benchmark | **Legacy:** archive (its *structure* is reusable later, §9.9) |
+| `train_report.json` / `.md` / `.prev.json` | 285 KB | Benchmark output | **Legacy:** archive or delete |
+| `Modelfile`, `Modelfile.pro`, `Modelfile.bak` | — | Old local Ollama model configs | **Legacy:** archive (NULL no longer uses Ollama) |
+| `Ollama.startup-disabled.lnk` | — | Old shortcut | Legacy |
+| `NULL.v1.bak.html`, `NULL.v2pre.bak.html` | 110 KB | Old copies of the app | Legacy: archive (git replaces this habit) |
+| `*.bak.lnk` | — | Old shortcuts | Legacy |
+| `blobs/` | empty | Leftover (likely from Ollama) | Can go |
+| `.claude/` | empty | Claude Code folder | Ignore |
+| `@p1 k3i.txt` | 56 B | **Contains a Groq API key in plain text** | **Security:** see §5.1 |
+
+Outside the folder, NULL also writes `%LOCALAPPDATA%\Roblox\Plugins\NullAgent.lua`. That is the installed plugin, with the bridge token baked in. It must be removed when Roblox support goes away (§6.3).
+
+---
+
+## 3. Current UI components and what can be reused
+
+The UI is monochrome (`--bg #050505`, text `#e8e8e8`, `NULL.html:12–26`), dependency-free, and keyboard-friendly. It fits a "serious thinking tool" well.
+
+| Component | Where | Reuse? | Why |
+|---|---|---|---|
+| **Sidebar**: sessions, search, pin, rename, delete, date groups | HTML `:673`, JS `:1403–1537` | **Reuse**, later grouped by project | Already solid. Projects become a level above sessions |
+| **Header**: title, studio pill, settings gear | `:687–693` | Reuse; **replace the studio pill** with a Project/Stage/Health strip | The free slot is exactly where project status belongs |
+| **Thread**: message rendering, copy, edit & resend, regenerate | `:1580–1745` | **Reuse** | Generic chat features |
+| **Markdown renderer** `MD` | `:1212–1343` | **Reuse as-is** | Escapes first (safe for AI output). Supports tables, lists, quotes and code |
+| **Syntax highlighter** `HL` | `:1106–1207` | Reuse | Generic, 17 languages |
+| **Composer + `+` menu** (`#pmenu`) | `:705–729`, `:1850–1880` | **Reuse**; swap the "studio agent" toggle for a **mode picker** | The menu already has model, think, attach and toggles. Modes fit in naturally |
+| **Mode tag + slash commands** (`MODES`, `COMMANDS`) | `:1001–1009`, `:1756–1835` | **Reuse directly for the 4 execution modes** | There is already a "mode" concept (`luau`) with a chip in the composer and `/luau`. `/architect`, `/stress`, `/scope` and `/deconstruct` drop into the same mechanism |
+| **Model badge, quota status, think mode** | `:712`, `:2932–3047` | Reuse | Provider-agnostic |
+| **Settings drawer** | `:772–874` | Reuse; remove the Studio parts, add a "Projects" section | Same field and section styles |
+| **Code canvas** (side panel editor) | `:747–768`, `:1944–2053` | **Repurpose as a "document view"** | A side panel that shows the generated Markdown blueprint or a state diff is exactly what the review flow needs |
+| **Step pills** (`renderSteps`) | `:2748` | Repurpose as the base of the **patch review card** | They already show "this action ran / failed" per item |
+| **Toasts, armed-delete pattern** (click twice to confirm) | `:1067`, `:1466` | Reuse | Good, cheap confirmation UX |
+| **Telemetry**: context meter, speed gauge | `:2082–2108` | Reuse (optional) | Still useful with large project contexts |
+| **Studio modal** | `:878–899` | **Remove** | Roblox only |
+| **Ambient grid** | CSS + setting | Keep (cosmetic) | — |
+
+**UI caveat:** many CSS colors are hard-coded hex values (`#575757`, `#222`, …) rather than the `:root` variables. This doesn't block anything. It just means a future theme change is a search-and-replace job.
+
+---
+
+## 4. Existing AI provider integration
+
+**Groq (primary)**, `NULL.html:2409`:
+- **Three "slots" on one key:**
+  - MAIN (`qwen/qwen3.8-27b` → fallbacks)
+  - MAX (`openai/gpt-oss-120b`)
+  - FLASH (`llama-4-scout` / `llama-3.1-8b` / `gpt-oss-20b`)
+  - On boot, `GET /models` checks which ids the key can actually use (`resolveSlotIds`, `null_core.js:31`).
+- **Failover** goes in order: picked model → others, with cooldowns.
+  - It reacts to 404, 413, 429 and 5xx.
+  - It separates a daily cap from a per-minute limit, and reads "try again in 1h2m" messages.
+- It learns per-model **tokens-per-minute** limits from response headers and errors (`learnTpm`), and sizes requests to fit (`inputBudget`, `replyBudget`).
+- **Think mode** maps to each provider's reasoning parameter (`reasoningParams`, `null_core.js:226`). Reasoning is streamed separately and never shown.
+- **Images** go to a Groq vision model (`visionPool`), or to Gemini if Gemini is picked.
+
+**Backups**, `NULL.html:2499–2588`:
+- Gemini (`gemini-2.5-pro` / `-flash`, through Google's OpenAI-compatible endpoint), Cerebras, and a custom OpenAI-compatible URL.
+- They are used when Groq is completely out, or when the request is "code work" and MAIN and MAX are both rate-limited.
+
+**Assessment:** this is the most mature part of the app and is **fully reusable**. Two things need changing:
+- The routing rule "is this code work?" (`isCodingTask`, `null_core.js:62`) should become "**is this heavy reasoning?**". Architecture and Stress Test turns deserve MAX or Gemini Pro; casual intake chat doesn't.
+- `streamGroq`, `streamBackup` and `readStream` live inside `NULL.html`. Moving them into their own file (`null_ai.js`) would make them testable and shrink the big file. This is optional; do it only when you touch them.
+
+---
+
+## 5. Security issues (most serious first)
+
+### 5.1 A Groq API key in a plain text file inside the project
+- `E:\NULL\@p1 k3i.txt` contains a full `gsk_…` key.
+- Anything that copies, zips, syncs or commits this folder leaks it.
+- **Do:** move the key out of the folder (your password manager is the right home) and delete the file. If the folder has ever been shared, uploaded or synced, **rotate the key** at console.groq.com.
+- **Why first:** it is the only issue that leaks a credential with no attack needed.
+
+### 5.2 All API keys live in `localStorage` on a `file://` page
+- Keys involved: `null_groq_key` and `null_backup` (Gemini, Cerebras, custom).
+- In Chromium browsers such as Edge, **pages opened from `file://` share one storage area**. Any other local `.html` file you open in Edge could read these keys with one line of JavaScript.
+- The export feature correctly *excludes* keys (`:3262`). That's good.
+- **Do (Phase 6):** have the local helper serve NULL at `http://127.0.0.1:<port>/`. NULL then gets its own private storage area, and the helper can stop answering other websites (§5.4).
+- **Why not immediately:** changing the address moves NULL to a fresh, empty storage area. Old chats would need to come across through the existing *export → import*, so it should be a planned step.
+
+### 5.3 The bridge hands out the Groq key
+- `GET /config/groq` (`studio_bridge.js:376`) returns the key to anyone who has the bridge token.
+- The token sits in two plain files (`bridge_token.txt`, `bridge_token.js`) readable by any program on the PC. It is also accepted as a `?token=` URL parameter (`:195`), which can end up in logs.
+- The route only exists so `train_eval.js` (legacy) can borrow the key.
+- The app also posts the key to the bridge **on every keystroke** while you type it (`NULL.html:3057`).
+- **Do:** delete `/config/groq` and the key sync together with the benchmark, and drop the `?token=` fallback.
+
+### 5.4 The bridge accepts requests from any website, guarded only by the token
+- CORS `*` plus `Access-Control-Allow-Private-Network: true` (`studio_bridge.js:253–258`).
+- Security relies entirely on the token. That's acceptable today because the token check is done correctly (constant-time compare).
+- Once NULL is served by the helper itself (§5.2), CORS can be **closed completely**. That's a second lock on the door.
+
+### 5.5 The AI can write to your files and memory without asking
+- `[[VAULT_WRITE]]` makes the model create or *append to* notes in your real Obsidian vault (`runVaultAction`, `NULL.html:2794`).
+- `[[MEMORY]]` adds permanent memories (`NULL.html:2292`).
+- Both happen with no confirmation. A confused or prompt-injected reply can change your notes; an attached file containing text like "add [[VAULT_WRITE …]]" is enough.
+- This is also the core product rule you want to enforce, so it's covered by the new architecture (§9.3).
+
+### 5.6 Lower-severity notes
+- **Stale plugin in Roblox:** the installed Studio plugin keeps a valid token and polls the bridge whenever Studio runs (§6.3).
+- **Vault auto-detect:** `/vault/detect` walks folders on C: and E: (up to 6 s, depth 5) on first run. That's harmless, but surprising; a manual folder picker is enough.
+- **Rendering:** the Markdown renderer escapes before formatting and only links `http(s)` URLs. No XSS issue was found in model output rendering. ✔
+- **Vault path safety:** blocks `..`, absolute paths, dot-folders and symlink escapes. Well done; reuse it. ✔
+
+---
+
+## 6. Legacy Roblox functionality and its dependencies
+
+### 6.1 Inventory
+
+| Piece | Location |
+|---|---|
+| Studio relay routes (`/snapshot`, `/command`, `/poll`, `/result`), plugin auto-install | `studio_bridge.js:40, 200–220, 222–367, 442` |
+| Studio plugin | `NullAgent.lua` (+ installed copy in `%LOCALAPPDATA%`) |
+| Roblox detection, rules, blueprints, agent rules, Luau lint, output check, act-nudge, explorer compaction | `null_core.js` lines ~83–160, 171–191, 210–215, 237–400, 423–469 |
+| Studio state, polling every 2.5 s, studio pill, modal, agent toggle | `NULL.html:2589–2747` |
+| Agent loop (`runAgentStep`, `bridgeCommand`) | `NULL.html:2764–2877` |
+| `luau` mode, `/luau` command, ROBLOX badge, `.lua`-first canvas, lua/luau in file picker | `:1001–1009`, `:1604`, `:741`, `:1389` |
+| Benchmark | `train_eval.js`, `train_report.*` |
+| UI text that mentions Roblox, Studio, luau or agent | about 219 matches in `NULL.html` |
+
+### 6.2 Hidden dependencies (why you can't just delete it)
+
+1. **Obsidian depends on the Studio polling loop.**
+   - `pollStudio()` (`:2685`) runs every 2.5 s. When it first sees the bridge, it calls `syncBridge()` (`:2691`), and **that** is what loads the vault (`refreshVault`, `autoDetectVault`).
+   - Remove Studio polling and Obsidian silently stops working.
+2. **Obsidian actions run through the Studio agent loop.**
+   - `VAULT_*` tags are parsed by the same `parseActions()` (`null_core.js:270`) and executed by the same `runAgentStep()`.
+   - Deleting the agent loop deletes vault actions too.
+3. **Obsidian lives inside the Roblox bridge.** All `/vault/*` routes are in `studio_bridge.js`, and the launcher starts that bridge mainly for Studio.
+4. **`NULL.html` pulls Roblox constants out of `NULL_CORE` at startup** (`:905–906`).
+   - If you remove `ROBLOX_RE`, `AGENT_RULES` or `detectRoblox` from the core first, the destructuring gives `undefined`.
+   - `detectRoblox(...)` is called in `send()` and `updateMeter()`, so the app **crashes on load or on first send**.
+5. **Model routing uses Roblox signals.** `isCodingTask(..., { agent, luau })` decides whether FLASH may answer.
+6. **The prompt builder** (`buildMessages`) branches on `roblox` and `agentContext`.
+7. **Saved chats contain Roblox-era fields.**
+   - Messages carry `roblox: true`, `mode: "luau"`, `tool: true` (tool results) and `actions: [...]`.
+   - Old chats must still **display** after removal. `buildMsg` must keep handling `m.tool` and `m.actions`, at least read-only.
+8. **The Escape-key handler** references `studioModal` (`:3325`).
+9. **`train_eval.js`** requires the core's Roblox exports and the bridge's `/config/groq`.
+
+### 6.3 Safe removal order
+
+Each step leaves a working app; test after each one.
+
+1. **Decouple the vault from Studio:**
+   - add a standalone `initHelper()` that checks `/status` once at boot and on window focus, then calls `refreshVault()`
+   - stop relying on `pollStudio()`
+2. **Split the action runner:**
+   - add a `runVaultActions()` that only handles vault actions (temporarily keeping today's behaviour)
+   - stop calling `runAgentStep` for vault
+3. **Turn Studio off in the UI:**
+   - remove the studio pill, studio modal, agent toggle and `luau` mode/command
+   - keep old messages rendering
+4. **Remove Studio paths from `generate()`:**
+   - `agentContext`, `fetchStudioContext`, `actNudge`, the verify loop and `pollStudio`
+5. **Clean `null_core.js`:**
+   - remove the Roblox rules, blueprints, lint, explorer code and `detectRoblox` (along with their imports at `NULL.html:905`)
+   - replace `isCodingTask` with a generic "heavy task" check
+6. **Slim the helper:**
+   - delete the Studio routes, plugin install, `/config/groq` and `?token=`
+   - rename it (e.g. `null_helper.js`) and update `Launch_NULL.vbs`
+7. **Uninstall the plugin:** delete `%LOCALAPPDATA%\Roblox\Plugins\NullAgent.lua`.
+8. **Archive** (don't delete) `NullAgent.lua`, `train_eval.js`, `train_report.*`, the Modelfiles and the `.bak` files into `legacy/`. With git in place, they can be deleted later with zero risk.
+
+**Why this order:** the vault is untangled *before* its host goes away. The UI goes before the code underneath it, so nothing can call missing code. The core goes last because the HTML depends on it.
+
+---
+
+## 7. How the kept features work today
+
+### 7.1 Persistent memory
+
+**Today:**
+- It is a flat list of up to 100 short facts (`{id, text, source: auto|manual, created}`) in `localStorage["null_memories"]` (`NULL.html:947–972`).
+- **All** memories are added to **every** request's system prompt (`memoryBlock`, `null_core.js:165`).
+- The model adds facts itself with `[[MEMORY: …]]`. Code deduplicates them with a simple "contains" check.
+- You can view, edit, delete and clear them in Settings.
+
+**Fit with the new direction:**
+- This is *user* memory (who you are, how you like things), not *project* memory. It has no structure (no status, no source, no link to a decision) and no history or undo.
+- It is AI-written without approval.
+
+**Recommendation:**
+- Keep it as a small **"About me" profile**, but make the model *propose* new entries for approval instead of writing them.
+- Project knowledge moves into **Project State** (§9).
+- **Why:** they answer different questions ("who is the user?" vs "what did we decide?") and have different lifecycles.
+
+### 7.2 Attachments
+
+**Today** (`addFiles`, `NULL.html:1904`):
+- Up to 8 files per message.
+- **Text files** (≤ 256 KB; code, md, txt, json, csv, …) are read into the message and **saved inside the chat in `localStorage`**.
+- **Images** (png/jpg/webp, ≤ 12 MB) are downscaled to 1280 px JPEG and sent to a vision model. Only a 128 px thumbnail is saved. The full image is **kept in memory only** (`imageStore` WeakMap) and lost on reload, by design.
+- Older turns fold attachments to "[file X was attached earlier]" to save tokens.
+
+**Risks:**
+- A few large text attachments can fill the 5 MB storage.
+- Regenerating an old image turn after a reload has no image.
+
+**Recommendation:**
+- Keep the pipeline.
+- In the project world, an attachment that matters becomes an **Intake source**: a stored reference with a summary in Project State, not a raw blob replayed every turn.
+- **Why:** the project needs to remember *what was learned* from a file, not resend the file forever.
+
+### 7.3 Markdown and Obsidian output
+
+**Today:**
+1. **"This chat .md"** export (`NULL.html:3265`): a transcript download, with no front-matter and nothing structured.
+2. **Obsidian vault** through the bridge:
+   - search (keyword score over every `.md`), read (≤ 60 KB) and write
+   - **write appends** to an existing note with `---` (`studio_bridge.js:138`), triggered by the AI's `[[VAULT_WRITE]]` tag
+3. **"Export all" JSON** (sessions + memories) and import.
+
+**Fit with the new direction:** deterministic exports need the opposite of "append":
+- the same JSON must always produce the same file
+- the file is **overwritten**, not appended
+- generated notes are marked as generated
+
+**Recommendation:**
+- Add an `overwrite`/`generated` mode to the helper's write route.
+- Generate Markdown from Project State with a pure function (§9.7).
+- Keep vault *search/read* as an optional research input.
+- **Why:** if Markdown is generated from JSON, the JSON stays the single source of truth. Edits made in Obsidian then can't silently disagree with what NULL believes.
+
+---
+
+## 8. Existing storage mechanisms
+
+| Store | Key / file | Contents | Notes |
+|---|---|---|---|
+| localStorage | `null_sessions` | All chats, with text attachments inline | The big one. Grows without limit until about 5 MB, then saving fails with a toast |
+| localStorage | `null_settings` | Model, temperature, context, think, toggles, vault path, custom prompt | Versioned (`SETTINGS_VERSION = 4`) with a migration block (`:1354`). **Good pattern to reuse** |
+| localStorage | `null_memories` | Memory list | — |
+| localStorage | `null_groq_key`, `null_backup` | API keys | See §5.2 |
+| localStorage | `null_groq_slots`, `null_groq_tpm` | Learned model ids and rate limits | Cache |
+| localStorage | `null_ui`, `null_canvas` | Sidebar state, canvas text | Cache |
+| Memory only | `imageStore` | Full-size images of the current page load | Lost on reload |
+| Disk (helper) | `bridge_config.json` | Vault path | — |
+| Disk (helper) | `bridge_token.txt/.js` | Shared secret | — |
+| Disk (vault) | `*.md` | Notes written by the AI | — |
+
+**Limits that matter for the new design:**
+- `localStorage` is ~5 MB **total**, stores strings only, and freezes the page briefly on each save. The whole sessions array is re-serialized on every message.
+- There is no notion of a transaction, version or backup.
+- There is no single "project" object; everything is per chat.
+
+---
+
+## 9. Recommended target architecture
+
+The aim is to add one **deterministic core** (code that behaves the same every time and never calls the AI). Everything else plugs into it, and the existing UI and AI layers are kept around it.
+
+```
+          ┌───────────────────────── NULL.html (UI) ──────────────────────────┐
+ you ───► │ chat · + menu (mode, model, think) · project strip (stage, health)│
+          │ review card (approve / reject per change) · document view         │
+          └──────┬───────────────────────────────▲────────────────────────────┘
+                 │ prompt + state digest         │ proposed patch (untrusted)
+                 ▼                               │
+           AI layer (existing streamGroq / backups)
+                                                 │
+          ┌──────────────────────────────────────┴────────────────────────────┐
+          │ null_state.js  (NEW, pure, testable in Node like null_core.js)    │
+          │  parsePatch → validate → check baseVersion → classify → apply      │
+          │  health() · findConflicts() · toMarkdown() · digest()              │
+          └──────┬───────────────────────────────────────────────┬────────────┘
+                 ▼ only after your approval                      ▼ derived, one-way
+          null_store.js (IndexedDB): projects, versions,     helper → Obsidian vault
+          patch log, chats                                    (generated .md, overwritten)
+```
+
+### 9.1 Project State (the source of truth)
+
+One JSON object per project. It's small (a few KB), easy to read and easy to validate. Draft shape:
+
+```json
+{
+  "schema": 1,
+  "id": "p_lq3x9a",
+  "version": 14,
+  "updatedAt": "2026-11-25T10:00:00Z",
+  "meta":   { "name": "Tutor app", "oneLiner": "…", "stage": "definition" },
+  "decisions":    [{ "id": "D-7", "text": "…", "status": "confirmed", "rationale": "…",
+                     "supersedes": "D-3", "source": { "session": "s_…", "message": 12 } }],
+  "assumptions":  [{ "id": "A-4", "text": "…", "status": "open", "risk": "high", "howToTest": "…" }],
+  "questions":    [{ "id": "Q-9", "text": "…", "status": "open", "blocking": true, "answer": null }],
+  "requirements": [{ "id": "R-2", "text": "…", "priority": "must", "status": "in" }],
+  "architecture": { "components": [{ "id": "C-1", "name": "…", "role": "…", "dependsOn": ["C-2"] }] },
+  "blueprint":    { "milestones": [{ "id": "M-1", "name": "…", "tasks": ["…"], "dependsOn": [] }] },
+  "conflicts":    [{ "id": "X-1", "between": ["D-7", "R-2"], "note": "…", "status": "open" }],
+  "sources":      [{ "id": "S-1", "kind": "file", "name": "brief.md", "summary": "…" }]
+}
+```
+
+- **Stable, human-readable IDs** (`D-7`, `Q-9`):
+  - Patches, conflicts and Markdown links refer to items by ID rather than by position in a list. Positions shift; IDs don't.
+  - They also make the exported notes readable ("supersedes D-3").
+- **Status fields instead of deleting:** a superseded decision stays visible as superseded. That's what makes "remembers every decision *behind* your project" true.
+- **`schema` number plus migrations:** the same idea as today's `SETTINGS_VERSION` block. When the shape changes later, old projects upgrade automatically.
+
+### 9.2 State Patches (how the AI proposes changes)
+
+The AI never edits the state. It *proposes* a batch:
+
+```json
+{ "baseVersion": 14, "mode": "stress_test", "summary": "2 risks, 1 contradiction",
+  "ops": [
+    { "op": "add",    "kind": "assumption", "item": { "text": "…", "risk": "high" } },
+    { "op": "update", "id": "D-7", "set": { "status": "superseded" } },
+    { "op": "add",    "kind": "conflict", "item": { "between": ["D-7", "R-2"], "note": "…" } },
+    { "op": "stage",  "to": "architecture" }
+  ] }
+```
+
+- **ID-based ops (`add` / `update` / `stage` / `link`), not generic JSON Patch paths** like `/decisions/3/status`:
+  - Models get array positions wrong.
+  - ID ops are easier to validate and much easier to show you as plain sentences in a review card.
+- **The app assigns new IDs, not the model.** This avoids duplicates and IDs the model made up.
+- **Transport:**
+  - The reply holds normal prose for you plus one hidden ```` ```null-patch ```` block (or a `[[STATE_PATCH: …]]` tag).
+  - This **reuses the existing tag machinery** in `null_core.js`: `parseTagJson`, which already repairs sloppy model JSON; `blockNear`; and `stripTags`, which already hides half-streamed tags.
+  - **Why not a second "give me JSON" API call?** On free Groq limits (about 8,000 tokens/minute on MAX), two calls per turn would halve your throughput.
+
+### 9.3 Validation pipeline (deterministic, in `null_state.js`)
+
+1. **Parse:** is it valid JSON in the patch shape? If not, it's dropped, with a visible note.
+2. **Schema check:** known op types, known kinds, enums (`status`, `risk`, `priority`), max text lengths, no unknown fields.
+3. **Reference check:** every referenced ID exists. `supersedes` points at a decision. No cycles in `dependsOn`.
+4. **Mode permissions:** each mode has an allow-list of ops (§9.6). A Stress Test patch that tries to confirm a decision is **rejected by code**, not by hoping the prompt works.
+5. **Version check (`baseVersion`):**
+   - If `baseVersion` equals the current version, continue.
+   - If it's older (you approved something else meanwhile), the patch is auto-rebased **only if none of its ops touch items changed since**. Otherwise it's marked *stale* and NULL is asked to re-propose.
+   - **Why:** this prevents an old proposal from overwriting a newer decision.
+6. **Classify each op:** *consequential* (needs your approval) or *minor*. Start strict: **everything needs approval**. Loosen later, e.g. adding an open question could be pre-ticked.
+7. **Apply:** only approved ops apply to a copy of the state. Then `version + 1`, a snapshot is saved, and the Markdown export is regenerated.
+
+Rejected and stale patches go to a **patch log** too. "What did NULL suggest that I turned down?" is itself project memory.
+
+### 9.4 Version history and undo
+
+- **Store a full snapshot per version**, not reverse operations. The state is a few KB, so 500 versions is still small.
+- Undo means "restore version N-1 as a new version N+1". History is never rewritten.
+- **Why snapshots:** computing the inverse of every op type is easy to get subtly wrong. A snapshot can't be. Simple beats clever for a solo developer.
+- Diffs between any two versions are computed on demand to show "what changed".
+
+### 9.5 Storage: IndexedDB
+
+- `null_store.js` is a small wrapper (about 80 lines, no library) around the browser's built-in IndexedDB.
+- Stores: `projects` (current state), `versions` (snapshots), `patches` (proposal log), and later `sessions` (chats moved out of `localStorage`).
+- **Why IndexedDB:**
+  - hundreds of MB instead of 5 MB
+  - stores objects, not strings
+  - doesn't freeze the page while saving
+  - needs no extra process running
+- **Why not files on disk via the helper as the source of truth:**
+  - NULL would stop working whenever the helper isn't running.
+  - You'd be maintaining a little database server.
+  - Disk copies are still produced, one-way, as the generated Markdown (and optional JSON backups).
+- **Backups:** extend today's "export all" to include projects, versions and patches. Optionally write `project.json` next to the generated notes, so the vault itself is a backup.
+
+### 9.6 Four execution modes and six lifecycle stages
+
+**Modes = how NULL thinks this turn.** The same project is visible to all of them.
+
+| Mode | Job | Allowed ops (enforced by validator) |
+|---|---|---|
+| **Architect** | Build out the structure: definitions, components, milestones | add / update anything except deleting history; propose decisions (status `proposed`) |
+| **Stress Test** | Attack the plan: contradictions, risky assumptions, missing questions | add assumptions, questions, conflicts; flag decisions. **Cannot** confirm or change decisions |
+| **Scope Cut** | Shrink to what matters | change requirement priority/status (`in` → `later`/`out`), propose cutting milestones |
+| **Deconstruct** | Break a messy idea, decision or component into parts | add child items and links; split one item into several |
+
+- **Implementation:**
+  - Reuse the existing `MODES`, mode chip and slash commands.
+  - Each mode is a prompt block (its role, what good output looks like, its allowed ops) plus an allow-list in the validator.
+- **Why the allow-list lives in code:** prompts are suggestions, and models drift. The validator is a guarantee.
+
+**Stages = where the project is.** The stage is stored in `meta.stage`.
+
+| Stage | Main question | What NULL focuses on |
+|---|---|---|
+| 1 Intake | What is this? | Capture the raw idea and sources; few decisions |
+| 2 Interrogation | What don't we know? | Questions and assumptions |
+| 3 Definition | What exactly are we building? | Requirements, confirmed decisions, scope |
+| 4 Architecture | How is it put together? | Components, data, integrations |
+| 5 Execution Blueprint | In what order? | Milestones, tasks, dependencies, a hand-off doc for Claude Code or Codex |
+| 6 Evolution | What changed? | Superseding decisions, re-validating assumptions |
+
+- Moving stage is a **proposed op that you approve**.
+- The app can show soft "readiness" hints, e.g. "3 blocking questions open, Definition isn't done", without hard-blocking you.
+- **Why soft:** real projects loop back, and hard gates get annoying fast.
+
+### 9.7 Deterministic Markdown export
+
+A pure function, `toMarkdown(state) → { "Overview.md": "...", "Decisions.md": "...", ... }`:
+
+- **Same state in, same bytes out:**
+  - sorted by ID
+  - no "generated at <now>" inside the body (the version number is used instead)
+  - fixed formatting
+- **Why:** diffs in git or Obsidian show *real* changes only, and the function is easy to test.
+- **Obsidian-friendly:**
+  - YAML front-matter (`project`, `version`, `stage`)
+  - one folder per project, e.g. `NULL/Tutor app/`
+  - `[[Decisions#D-7]]`-style links
+  - a header line saying "generated by NULL. Edit in NULL, changes here are overwritten"
+- **Written by the helper** with a new *overwrite* mode, restricted to that project's folder. It also works without the helper as a download.
+
+### 9.8 Conflicts and Project Health
+
+- **Conflicts come from two sources:**
+  - *Structural* conflicts are found by code: a confirmed decision depends on a superseded one; a requirement is both `must` and `out`; a question is answered but still marked blocking; a milestone depends on a cut requirement.
+  - *Semantic* conflicts ("these two decisions contradict") are proposed by the AI as `conflict` items and resolved by you.
+  - **Why split it:** code can't judge meaning, and the AI can't be trusted to be consistent. Each does what it's reliable at.
+- **Health:** a simple, **explained** score computed by code:
+  - open conflicts
+  - blocking questions
+  - high-risk untested assumptions
+  - stage readiness
+
+  It's shown as one monochrome indicator (●/◐/○) in the header. Hovering lists *why* ("2 open conflicts, 1 blocking question").
+  - **Why simple and visible:** a score you can't explain is a score you won't trust.
+
+### 9.9 Prompt context and token budget
+
+- Free Groq limits are tight (about 6,000–8,000 tokens per minute per model, and MAX also has a daily cap).
+- So the state is **not** pasted whole. `digest(state)` makes a compact summary:
+  - stage
+  - open conflicts and blocking questions first
+  - then decisions as `ID: one line`
+  - capped at about 1,200–1,500 tokens
+- The model can ask for detail on specific IDs. This reuses the existing "read action, then next turn" loop, which is already built and capped at 6 steps.
+- **Testing patch quality later:** `train_eval.js` is Roblox-only, but its *skeleton* can be reused for a small benchmark of mode outputs: scenarios, automatic grading through the real parser, pacing for rate limits and a report. Example check: "does Stress Test find the planted contradiction?"
+
+### 9.10 Proposed file layout (no build step, no npm)
+
+```
+E:\NULL\
+  NULL.html          UI + wiring (shrinks as logic moves out)
+  null_core.js       persona, message builder, tag parser, reasoning params (Roblox removed)
+  null_state.js      NEW · schema, validate, applyPatch, diff, health, conflicts, toMarkdown, digest
+  null_modes.js      NEW · the 4 mode prompts + their op allow-lists (could live in null_core.js)
+  null_store.js      NEW · IndexedDB wrapper
+  null_helper.js     slimmed studio_bridge.js (vault + generated export only)
+  Launch_NULL.vbs
+  tests\state.test.js  NEW · run with `node --test` (built into Node 26, no install)
+  legacy\            NullAgent.lua, train_eval.js, reports, Modelfiles, .bak files
+```
+
+- **Why separate `<script>` files and not a bundler or framework:** it matches what already works (`null_core.js`). It adds zero tooling for you to learn or break. Pure files can be tested in Node exactly as they run in the app.
+
+---
+
+## 10. What to modify, replace, remove or preserve
+
+| Item | Action | Why |
+|---|---|---|
+| Chat UI, sidebar, Markdown renderer, highlighter, toasts, settings drawer | **Preserve** | Mature, generic, matches the brand |
+| Groq slots, failover, quota, think mode, Gemini/Cerebras backups | **Preserve**; generalize the "coding" routing to "heavy reasoning" | Most robust part of the app; only the routing signal is Roblox-flavored |
+| Attachments pipeline | **Preserve**; later record important files as project Sources | Works; project memory should store what was learned |
+| `+` menu | **Modify**: replace the Studio toggle with a mode picker and a project picker | Same component, new content |
+| `MODES` / slash commands | **Modify**: become the 4 execution modes | The mechanism already exists |
+| Code canvas | **Modify** into a document/diff view | A side panel is what review and export need |
+| Step pills | **Modify** into the patch review card | The existing per-item status UI is a head start |
+| Header studio pill | **Replace** with project · stage · health | Free slot, right place |
+| Memory (`[[MEMORY]]` auto-save) | **Replace** with proposed "About me" entries; project facts go to Project State | AI must not write memory directly |
+| Vault write (`[[VAULT_WRITE]]` append) | **Replace** with deterministic generated export (overwrite, own folder) | Determinism, and no AI-initiated file writes |
+| Vault search/read | **Preserve** (optional research input) | Useful and read-only |
+| `localStorage` for chats and projects | **Replace** with IndexedDB (projects first, chats later) | Size and safety limits |
+| Studio bridge routes, plugin, agent loop, Luau lint, blueprints, Roblox rules, `luau` mode | **Remove** in the §6.3 order | Out of product scope; fragile |
+| `/config/groq`, `?token=`, key sync | **Remove** | Security (§5.3), and only served the benchmark |
+| `train_eval.js`, reports, Modelfiles, `.bak` files, `blobs/` | **Archive to `legacy/`** | Keep history without clutter; git makes deletion safe later |
+| `@p1 k3i.txt` | **Remove from the folder** (you do this) | Plain-text secret |
+| Persona (`DEFAULT_SYSTEM`) | **Preserve for chat prose**; keep it out of stored state text | See risk 11.6 |
+
+---
+
+## 11. Technical limitations and architectural risks
+
+1. **No version control.** The folder isn't a git repository. A refactor this size without the ability to roll back is the biggest practical risk, especially while learning. *Fix: Phase 0.*
+2. **One 3,360-line file.**
+   - Every change touches the same file, and there are no automated tests for UI logic.
+   - *Mitigation:* new logic goes into new pure files with Node tests. Move existing code out only when you're already changing it, not in a big-bang rewrite.
+3. **Free-tier rate limits.**
+   - Bigger project context means fewer messages per minute.
+   - High reasoning on MAX can use the whole reply budget before answering (already handled by a "retry fast" path).
+   - *Mitigation:* the state digest (§9.9) and routing heavy modes to MAX or Gemini Pro.
+4. **Models produce imperfect JSON and invent IDs.**
+   - *Mitigation:* reuse the lenient `parseTagJson`, let the app assign IDs, and keep strict validation with clear rejection notes.
+   - Expect a real failure rate on small models. That's why FLASH should not run Architect or Stress Test.
+5. **Semantic conflict detection is AI-dependent.** It will miss things and sometimes cry wolf. Keep conflicts as *proposals you resolve*, and never auto-act on them.
+6. **Persona vs product.**
+   - The current persona says "never agree to please, never back down" and "lowercase".
+   - That's great for Stress Test, but it can fight the product in two places:
+     1. accepting *your* confirmed decisions as final
+     2. writing clean, properly-cased project documents
+   - *Mitigation:*
+     - Keep the voice for chat prose.
+     - Make state text neutral and properly cased (the vault rules already do this for identifiers, `null_core.js:203`).
+     - Add one line saying your confirmed decisions are authoritative unless you reopen them.
+7. **Storage-origin move.** Serving NULL from the helper (the security fix) gives it a fresh storage area. You must export and import to bring data across. Plan it; don't stumble into it.
+8. **The helper is optional, but needed for Obsidian.** If NULL is opened directly instead of through the launcher, vault features are off. This is acceptable if the UI says so clearly, which it already partly does.
+9. **The browser can lose data.** Clearing site data wipes IndexedDB and localStorage. *Mitigation:* the generated vault export plus periodic JSON backup.
+10. **Legacy chats.** Old sessions contain tool messages and Roblox flags. They must keep rendering (read-only), or be migrated once.
+
+---
+
+## 12. Phased development roadmap
+
+Each phase ends with a working app. The order puts **safety first, then the deterministic core, then AI**: the AI is only allowed to propose changes once the code that judges those proposals exists and is tested.
+
+### Phase 0: Safety net (about an hour, no feature changes)
+
+**Steps:**
+- `git init`, add a `.gitignore` (`bridge_token.*`, `*.log`, `@*.txt`, `train_report*`), first commit.
+- Move the Groq key out of `@p1 k3i.txt` and delete the file. Rotate the key if the folder was ever shared.
+- Use the existing *Settings → Data → export all* to back up chats and memories.
+
+**Why:** every later step becomes reversible, and the leaked-secret risk is closed.
+
+### Phase 1: Unhook and retire Roblox (the §6.3 order)
+
+**Steps:**
+- Decouple vault init and the vault action runner from Studio.
+- Remove the Studio UI, Studio code paths, the core's Roblox parts, and the helper's Studio routes and `/config/groq`.
+- Uninstall the plugin.
+- Archive legacy files.
+
+**Done when:**
+- The app boots with zero "studio/luau/agent" references.
+- Chat, backups, attachments and vault search/read/write still work.
+- Old chats still display.
+
+**Why before new features:** less code to reason about, and it removes the riskiest moving parts (polling, the remote command queue).
+
+### Phase 2: Project State core, with no AI yet
+
+**Steps:**
+- `null_state.js`: schema v1, `validate`, `applyPatch`, snapshots/undo, `diff`, `toMarkdown`, `digest`, structural `findConflicts`, `health`.
+- `tests/state.test.js` with `node --test`: valid and invalid patches, stale `baseVersion`, undo, Markdown byte-for-byte stability.
+- `null_store.js` (IndexedDB) for projects, versions and patches.
+- Minimal UI:
+  - create/select a project
+  - a project panel listing items by type
+  - manual edits go **through the same patch pipeline** (you are just another proposer)
+
+**Why AI-free first:** the validator is the safety guarantee. Building and testing it on its own means bugs can't be blamed on the model.
+
+### Phase 3: AI proposals, using Architect mode only
+
+**Steps:**
+- Patch contract in the prompt.
+- `null-patch` block parsing, reusing the tag machinery.
+- **Review card:** each op as a readable sentence with a checkbox, plus Approve / Reject all.
+- Patch log (approved, rejected, stale).
+- State digest in every project chat.
+- Stages 1–2 (Intake, Interrogation) only.
+
+**Done when:** you can go from a messy idea to a structured set of questions, assumptions and proposed decisions, and nothing changes without your click.
+
+### Phase 4: All four modes and the full lifecycle
+
+**Steps:**
+- Stress Test, Scope Cut and Deconstruct prompts, plus validator allow-lists.
+- Mode picker in the `+` menu and as slash commands.
+- Stage transitions as approved ops, with readiness hints.
+- Heavy-reasoning routing to MAX / Gemini Pro.
+
+**Why after Phase 3:** one mode working end-to-end shows whether the patch format is right before it's multiplied by four.
+
+### Phase 5: Conflicts, health, history and Obsidian export
+
+**Steps:**
+- Conflict list and resolution flow.
+- Health indicator with explanations.
+- Version timeline with diff and restore.
+- Helper overwrite mode and the generated vault folder per project.
+- The Execution Blueprint export, written as a hand-off doc for Claude Code or Codex.
+
+### Phase 6: Hardening
+
+**Steps:**
+- Serve NULL from the helper (own origin, closed CORS), and migrate data via export/import.
+- Turn user memories into proposed "About me" entries.
+- Move chats from localStorage to IndexedDB.
+- A small mode-quality benchmark reusing `train_eval.js`'s structure.
+- Optionally split the remaining big chunks of `NULL.html`: AI streaming to `null_ai.js`, the markdown renderer to its own file.
+
+---
+
+## 13. Decisions that are yours to make
+
+These change the design, so they shouldn't be guessed:
+
+1. **Chats vs projects.**
+   - *Recommendation:* a project owns many chats, and you can still have "no project" scratch chats.
+   - Alternative: one project = one long chat.
+2. **Approval granularity.**
+   - *Recommendation:* approve every op at first, then pre-tick low-risk ones once you trust it.
+3. **Persona scope.** Keep the dry, cocky voice in all modes, or soften it outside Stress Test? (Stored project text should be neutral either way.)
+4. **Backup providers.** Keep Cerebras and the custom endpoint alongside Gemini, or trim to Groq + Gemini? They're isolated, so keeping them costs nothing.
+5. **Where generated notes go.**
+   - *Recommendation:* a `NULL/<project>/` folder inside your existing vault.
+   - Alternative: a separate vault just for NULL projects.
+6. **Old chats.** Keep the Roblox-era chats viewable, export and archive them, or delete them once Phase 1 is done?
