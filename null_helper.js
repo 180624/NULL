@@ -3,6 +3,7 @@
 //  to things a browser page can't reach on its own. zero dependencies.
 //
 //    NULL.html  --/vault/*-->           helper  -->  obsidian vault (.md only)
+//    NULL.html  --/projects, /project-> helper  -->  E:\NULL\data\projects\<id>\ (project_state.json + history)
 //    NULL.html  --/archive/chats-->     helper  -->  E:\NULL\archive_roblox\ (one-time chat archive)
 //
 //  security: listens on 127.0.0.1 only, and every request must carry the
@@ -19,10 +20,13 @@ const path = require("path");
 const crypto = require("crypto");
 const os = require("os");
 
-const PORT = 41932;
+const PORT = Number(process.env.NULL_HELPER_PORT) || 41932;   // env overrides exist for tests only
 const HOST = "127.0.0.1";
-const VERSION = 3;                     // 3 = studio relay removed, /archive/chats added
+const VERSION = 4;                     // 3 = studio relay removed, /archive/chats added · 4 = project storage
 const DIR = __dirname;
+const STATE = require("./null_state.js");   // the same engine NULL.html runs: files are validated before they're written
+const DATA_DIR = process.env.NULL_DATA_DIR ? path.resolve(process.env.NULL_DATA_DIR) : path.join(DIR, "data", "projects");
+const PROJECT_ID = /^p_[a-z0-9_]{3,40}$/;
 const TOKEN_TXT = path.join(DIR, "bridge_token.txt");
 const TOKEN_JS = path.join(DIR, "bridge_token.js");
 const LOG_FILE = path.join(DIR, "null_helper.log");
@@ -173,6 +177,53 @@ function archiveChats(b) {
   return { file: "archive_roblox/" + name, count: b.sessions.length, bytes: Buffer.byteLength(body) };
 }
 
+/* ---------- project storage: data/projects/<id>/{project_state.json, versions.json, patch_log.json} ----------
+   project_state.json is the authoritative document (written last, so it's the commit point).
+   a save never overwrites a newer version: two NULL windows can't silently clobber each other. */
+function projectDir(id) {
+  if (typeof id !== "string" || !PROJECT_ID.test(id)) throw new Error("bad project id");
+  return path.join(DATA_DIR, id);
+}
+function readJson(file, fallback) { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { return fallback; } }
+function writeAtomic(file, text) { const tmp = file + ".tmp"; fs.writeFileSync(tmp, text); fs.renameSync(tmp, file); }
+function loadProject(id) {
+  const d = projectDir(id);
+  const state = readJson(path.join(d, "project_state.json"), null);
+  if (!state) return null;
+  return { format: "null-project", schema: state.schema, state, versions: readJson(path.join(d, "versions.json"), []), patchLog: readJson(path.join(d, "patch_log.json"), []) };
+}
+function listProjects() {
+  if (!fs.existsSync(DATA_DIR)) return [];
+  return fs.readdirSync(DATA_DIR, { withFileTypes: true })
+    .filter(e => e.isDirectory() && PROJECT_ID.test(e.name))
+    .map(e => {
+      const s = readJson(path.join(DATA_DIR, e.name, "project_state.json"), null);
+      return s && s.id === e.name && s.meta ? { id: s.id, name: s.meta.name, version: s.version, stage: s.meta.stage, updatedAt: s.updatedAt } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+}
+function saveProject(p) {
+  if (!p || p.format !== "null-project" || !p.state) throw new Error("not a NULL project");
+  const problems = STATE.validateState(p.state);
+  if (problems.length) throw new Error("invalid project state: " + problems.slice(0, 3).join("; "));
+  if (!Array.isArray(p.versions) || !Array.isArray(p.patchLog)) throw new Error("versions and patchLog must be lists");
+  const d = projectDir(p.state.id);
+  const onDisk = loadProject(p.state.id);
+  if (onDisk) {
+    const same = STATE.serializeState(onDisk.state) === STATE.serializeState(p.state);
+    // older, or the same version with different content, or a shorter log = another window got there first
+    if (onDisk.state.version > p.state.version || (onDisk.state.version === p.state.version && !same) || onDisk.patchLog.length > p.patchLog.length) {
+      const e = new Error("the project on disk is newer (v" + onDisk.state.version + ")"); e.status = 409; e.version = onDisk.state.version; throw e;
+    }
+  }
+  fs.mkdirSync(d, { recursive: true });
+  writeAtomic(path.join(d, "versions.json"), JSON.stringify(p.versions));
+  writeAtomic(path.join(d, "patch_log.json"), JSON.stringify(p.patchLog, null, 1));
+  writeAtomic(path.join(d, "project_state.json"), STATE.serializeState(p.state));
+  return { version: p.state.version, file: "data/projects/" + p.state.id + "/project_state.json" };
+}
+
 /* ---------- log (hidden process, so keep a small log file) ---------- */
 function log(msg) {
   const line = new Date().toISOString() + "  " + msg + "\n";
@@ -286,6 +337,25 @@ async function route(req, res, url) {
   if (req.method === "POST" && p === "/vault/write") {
     try { return send(res, 200, Object.assign({ ok: true }, writeNote(await readBody(req)))); }
     catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+  }
+
+  /* ---------- projects ---------- */
+  if (req.method === "GET" && p === "/projects") return send(res, 200, { ok: true, projects: listProjects() });
+  if (req.method === "GET" && p === "/project") {
+    try {
+      const proj = loadProject(url.searchParams.get("id") || "");
+      return proj ? send(res, 200, { ok: true, project: proj }) : send(res, 404, { ok: false, error: "no such project" });
+    } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+  }
+  if (req.method === "POST" && p === "/project") {
+    try {
+      const b = await readBody(req);
+      return send(res, 200, Object.assign({ ok: true }, saveProject(b.project)));
+    } catch (e) {
+      if (e.status === 409) return send(res, 409, { ok: false, error: e.message, version: e.version });
+      log("project save failed: " + e.message);
+      return send(res, 400, { ok: false, error: e.message });
+    }
   }
 
   /* ---------- chat archive ---------- */

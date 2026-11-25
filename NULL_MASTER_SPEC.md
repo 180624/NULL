@@ -224,12 +224,17 @@ Each file starts with YAML front-matter (`project`, `version`, `stage`) and the 
 ## A8. Storage (Q7)
 
 - **The document:** `project_state.json` is the single authoritative knowledge document. It is always exportable and importable as that exact file.
-- **Primary location:** disk, at `E:\NULL\data\project_state.json`, written by the local Node.js helper (`null_helper.js`). `data/` is git-ignored.
-  - With several projects, the layout becomes one folder per project under `data/`. The exact layout is fixed in Phase 2.
+- **Primary location:** disk, written by the local Node.js helper (`null_helper.js`). `data/` is git-ignored.
+  - Layout (fixed in Phase 3): `E:\NULL\data\projects\<project-id>\` holds `project_state.json`, `versions.json` and `patch_log.json`.
+  - `project_state.json` is written last, so it is the commit point.
+  - The helper validates every file with `null_state.js` before writing it.
+  - It refuses (409) to overwrite a newer version, so two NULL windows can't silently clobber each other.
 - **Fallback:** if NULL is opened without the helper, the same data goes to **browser IndexedDB**.
   - Both locations sit behind one `StorageAdapter` interface (`load`, `save`, `listVersions`, `appendPatchLog`, …), so the rest of the app never knows which one is active.
   - The UI shows which store is in use.
-- **Alongside the state (per project):** the thread list, the version snapshots (last 30) and the patch log.
+- **Alongside the state (per project):** the version snapshots (last 30) and the patch log.
+- **Threads (Phase 3):** chat threads are stored with the other chats in browser storage, each tagged with its project ID. Moving chats to disk is Phase 6.
+- **Sync rule:** when disk and browser both hold a project, the newer version wins. A change made while the helper was off is pushed to disk the next time the helper is running.
 - **Keys:** API keys move server-side into `E:\NULL\.env`, read by the helper (Phase 6). `.env` is git-ignored. Keys stay out of every export and out of git.
 
 ## A9. Phased build order
@@ -238,8 +243,8 @@ Each file starts with YAML front-matter (`project`, `version`, `stage`) and the 
 |---|---|---|
 | **0** ✅ | Safety net: secret file removed from the project, `.gitignore`, `git init`, baseline commit | Done 2026-11-25 |
 | **1** ✅ | Remove Roblox Studio code in the order given in Part B §6.3. **Keep and decouple** the Obsidian vault and Markdown export support (vault startup separated from Studio polling; vault actions moved out of the agent loop). Uninstall the installed plugin. Remove the plugin source and benchmark (they remain in git history, commit `c47f458`). Archive the old chats once to `archive_roblox/` (Q6). | Done 2026-11-25. The app boots with no Studio code, and chat, backups, attachments and the vault still work |
-| **2** 🔍 | Built 2026-11-25, 53/53 tests pass; **awaiting your checkpoint**. `null_state.js` (schema, patch validator, apply, forward Undo, structural conflicts, Project Health, digest, `exportMarkdown`). Unit-tested in Node (`node --test`) **before any AI integration**. | Tests cover: stale `baseVersion`, duplicate ops, invalid references, circular dependencies, human-only op rejection, mode allow-lists, conflicts, forward Undo (v10 → restore v7 → v11), 30-version cap, byte-identical exports. **Verification checkpoint with you before Phase 3.** |
-| **3** | AI proposals in **Architect** mode: `[[STATE_PATCH_BATCH]]` in the prompt and parser, state digest, before → after **Approve/Reject Patch Preview** cards, patch log, **multi-thread project switcher** (create, name, switch) | A messy idea becomes a structured state with no change applied without your click |
+| **2** ✅ | Approved at the checkpoint 2026-11-25. `null_state.js` (schema, patch validator, apply, forward Undo, structural conflicts, Project Health, digest, `exportMarkdown`). Unit-tested in Node (`node --test`) **before any AI integration**. | Tests cover: stale `baseVersion`, duplicate ops, invalid references, circular dependencies, human-only op rejection, mode allow-lists, conflicts, forward Undo (v10 → restore v7 → v11), 30-version cap, byte-identical exports. **Verification checkpoint with you before Phase 3.** |
+| **3** ✅ | Built 2026-11-25, plus the `StorageAdapter` (`null_store.js`: disk through the helper, IndexedDB fallback). AI proposals in **Architect** mode: `[[STATE_PATCH_BATCH]]` in the prompt and parser, state digest, before → after **Approve/Reject Patch Preview** cards, patch log, **multi-thread project switcher** (create, name, switch) | A messy idea becomes a structured state with no change applied without your click |
 | **4** | Stress Test, Scope Cut, Deconstruct (prompts plus allow-lists); 6-stage lifecycle UI (stage strip, `propose_stage` / `set_stage`, readiness hints) | All modes work on the same project |
 | **5** | Deterministic Markdown exports (the 3 files), vault overwrite mode, conflict list, Health indicator, version timeline with restore | Exports are byte-stable; health is explained |
 | **6** | Local backend key security: serve NULL from the local helper (own origin, closed CORS), move keys into `.env` on the helper side (Q7), migrate data by export/import; plus hardening | Keys are no longer readable by other local pages |
@@ -292,7 +297,19 @@ Each file starts with YAML front-matter (`project`, `version`, `stage`) and the 
 
 - **No clock reads when you pass a time.** Every function takes `now`, so the tests use a fixed clock.
 - **Inputs are never mutated.** Every function returns a new project.
-- **Tests:** `node --test tests` (53 tests, built-in Node test runner, no packages).
+- **Tests:** `node --test tests` (59 tests, built-in Node test runner, no packages).
+  - 53 cover the engine.
+  - 6 start a real helper on a spare port with a temporary data folder and test project storage.
+
+**Phase 3 wiring (how the pieces meet in `NULL.html`)**
+
+- **What the model sees:** a project thread's system prompt gets `CORE.projectBlock`. That is the Architect rules, the stage focus, the digest (about 900 tokens) and feedback on how the last proposal went (refused, still pending, rejected or partly approved).
+- **The reply:** its `[[STATE_PATCH_BATCH]]` is hidden from the chat, even while it streams. It is validated at once.
+  - **Valid:** it becomes a pending card. Low-risk rows are pre-ticked.
+  - **Invalid or stale:** the card shows the errors, and the batch is logged in the patch log right away.
+- **The card:** `approve selected`, `approve all` and `reject` call `approveBatch`, then save through `null_store.js`. The card then shows the result: the new version, the assigned IDs, and anything unticked automatically with the reason.
+- **The header strip** shows `ARCHITECT · stage · health · vN · disk|browser`. Clicking it opens the project panel: health reasons, the full digest and the patch log.
+- **Model routing:** architect turns count as heavy reasoning, so they never fall back to the small FLASH model while a backup is configured.
 
 ---
 

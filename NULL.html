@@ -7,6 +7,8 @@
 <title>NULL</title>
 <script src="bridge_token.js"></script>
 <script src="null_core.js"></script>
+<script src="null_state.js"></script>
+<script src="null_store.js"></script>
 <link rel="icon" href="null_v2.ico">
 <style>
 :root {
@@ -111,6 +113,76 @@ kbd { font-family: var(--mono); font-size: 10px; color: #575757; border: 1px sol
 .hist-acts button.on { color: #fff; }
 .hist-acts button.armed { background: #fff; color: #000; }
 .hist-empty { color: #404040; font-family: var(--mono); font-size: 11px; padding: 18px 12px; letter-spacing: .06em; line-height: 1.6; }
+/* project switcher */
+.proj { position: relative; }
+.proj-btn {
+  width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid #1c1c1c;
+  background: #0b0b0b; color: #ddd; font-size: 13px; transition: border-color .18s, background .18s;
+}
+.proj-btn:hover, .proj-btn[aria-expanded="true"] { border-color: #333; background: #101010; }
+.proj-k { font-family: var(--mono); font-size: 9.5px; letter-spacing: .16em; color: #555; }
+.proj-name { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.proj-btn svg { width: 13px; height: 13px; color: #666; transition: transform .25s var(--spring); }
+.proj-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+.proj-menu {
+  position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 20; display: none; flex-direction: column; gap: 2px; padding: 6px;
+  background: #0b0b0b; border: 1px solid #262626; border-radius: 12px; box-shadow: 0 18px 50px rgba(0,0,0,.7); max-height: 60vh; overflow-y: auto;
+}
+.proj-menu.open { display: flex; animation: popIn .22s var(--spring) both; }
+.proj-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 7px 9px; border-radius: 8px; text-align: left; color: #bbb; font-size: 12.5px; }
+.proj-item small { font-family: var(--mono); font-size: 10px; color: #4a4a4a; }
+.proj-item:hover, .proj-item:focus-visible { background: #161616; color: #fff; outline: none; }
+.proj-item.on { color: #fff; }
+.proj-item.on::after { content: ""; }
+.proj-sep { height: 1px; background: #1a1a1a; margin: 4px 2px; }
+.proj-new { display: flex; gap: 6px; padding: 4px 2px 2px; }
+.proj-new input { flex: 1; min-width: 0; height: 30px; padding: 0 9px; border-radius: 8px; border: 1px solid #262626; background: #070707; color: #eee; font-size: 12.5px; outline: none; }
+.proj-new input:focus { border-color: #444; }
+/* header project strip */
+.proj-strip {
+  display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 10px; border-radius: 99px; border: 1px solid #1f1f1f;
+  font-family: var(--mono); font-size: 10px; letter-spacing: .08em; color: #7a7a7a; white-space: nowrap; flex-shrink: 0;
+  transition: border-color .2s, color .2s, background .2s;
+}
+.proj-strip[hidden] { display: none; }
+.proj-strip:hover { border-color: #333; color: #ddd; background: #0c0c0c; }
+.proj-strip .ps-mode { color: #e6e6e6; letter-spacing: .14em; }
+.proj-strip .ps-health { color: #fff; font-size: 12px; }
+.proj-strip .ps-store { color: #4a4a4a; }
+@container main (max-width: 620px) { .proj-strip #psStage, .proj-strip .ps-store { display: none; } }
+/* patch preview card */
+.patch { margin-top: 12px; border: 1px solid #262626; border-radius: 12px; background: #090909; overflow: hidden; animation: popIn .35s var(--spring) both; }
+.patch-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid #191919; }
+.patch-t { font-family: var(--mono); font-size: 10.5px; letter-spacing: .2em; color: #fff; }
+.patch-meta { margin-left: auto; font-family: var(--mono); font-size: 10px; color: #555; letter-spacing: .04em; }
+.patch-sum { padding: 9px 14px 2px; font-size: 12.5px; color: #9a9a9a; }
+.patch-ops { display: flex; flex-direction: column; padding: 6px 8px; }
+.patch-op { display: grid; grid-template-columns: 18px 128px 1fr; gap: 4px 8px; align-items: baseline; padding: 6px 6px; border-radius: 8px; font-size: 12.5px; color: #cfcfcf; cursor: pointer; }
+.patch-op:hover { background: #111; }
+.patch-op input { accent-color: #fff; margin: 0; transform: translateY(2px); }
+.patch-op .po-label { font-family: var(--mono); font-size: 10.5px; color: #7a7a7a; overflow: hidden; text-overflow: ellipsis; }
+.patch-op .po-change { min-width: 0; overflow-wrap: anywhere; }
+.patch-op .po-before { color: #6a6a6a; }
+.patch-op .po-arrow { color: #444; padding: 0 5px; }
+.patch-op.risky .po-label { color: #e6e6e6; }
+.patch-op.done { cursor: default; }
+.patch-op.done:hover { background: none; }
+.patch-op.skipped { opacity: .4; }
+.patch-op .po-mark { font-family: var(--mono); color: #fff; text-align: center; }
+.patch-acts { display: flex; gap: 6px; padding: 8px 14px 12px; flex-wrap: wrap; align-items: center; }
+.patch-acts .hint { margin-left: auto; font-family: var(--mono); font-size: 10px; color: #4a4a4a; }
+.patch-status { padding: 9px 14px 12px; font-family: var(--mono); font-size: 11px; color: #bdbdbd; line-height: 1.6; border-top: 1px solid #191919; }
+.patch-status.bad { color: #9a9a9a; border-top-style: dashed; }
+.patch-status ul { margin: 4px 0 0 16px; color: #8a8a8a; }
+/* project details modal */
+.proj-modal { width: min(640px, calc(100vw - 32px)); }
+.pd-sec { margin-bottom: 18px; }
+.pd-sec h4 { font-family: var(--mono); font-size: 10.5px; font-weight: 500; letter-spacing: .2em; color: #666; margin-bottom: 8px; }
+.pd-sec pre { white-space: pre-wrap; font: 11.5px/1.6 var(--mono); color: #bdbdbd; background: #070707; border: 1px solid #1a1a1a; border-radius: 9px; padding: 10px 12px; max-height: 280px; overflow: auto; }
+.pd-health { font-size: 13px; color: #ddd; line-height: 1.6; }
+.pd-log { display: flex; flex-direction: column; gap: 4px; font: 11.5px/1.5 var(--mono); color: #9a9a9a; }
+.pd-log div { display: grid; grid-template-columns: 34px 70px 1fr auto; gap: 8px; padding: 4px 0; border-bottom: 1px solid #141414; }
+.pd-log .st { color: #e6e6e6; }
 .side-foot { border-top: 1px solid #141414; padding: 10px 12px; display: flex; align-items: center; gap: 8px; }
 .side-btn { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 8px; color: #8a8a8a; font-size: 12.5px; transition: background .15s, color .15s; }
 .side-btn:hover { background: #131313; color: #fff; }
@@ -648,7 +720,11 @@ main { container-type: inline-size; container-name: main; }
 <div class="app" id="app">
   <aside id="sidebar">
     <div class="side-top">
-      <button class="new-chat" id="newChatBtn" type="button" title="new session (ctrl+shift+o)"><span data-icon="plus"></span>new session<kbd>ctrl+shift+o</kbd></button>
+      <div class="proj" id="proj">
+        <button class="proj-btn" id="projBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="switch project"><span class="proj-k">PROJECT</span><span class="proj-name" id="projName">scratch chats</span><span class="proj-caret" data-icon="down"></span></button>
+        <div class="proj-menu" id="projMenu" role="menu" aria-label="projects"></div>
+      </div>
+      <button class="new-chat" id="newChatBtn" type="button" title="new session (ctrl+shift+o)"><span data-icon="plus"></span><span id="newChatLbl">new session</span><kbd>ctrl+shift+o</kbd></button>
       <label class="search" id="searchBox"><span data-icon="search"></span><input id="search" type="text" placeholder="search chats  ctrl+k" spellcheck="false" autocomplete="off"><button type="button" id="searchClear" title="clear"><span data-icon="x"></span></button></label>
     </div>
     <div class="history" id="history"></div>
@@ -663,6 +739,7 @@ main { container-type: inline-size; container-name: main; }
     <header>
       <button class="icon-btn" id="sideToggle" type="button" title="toggle history (ctrl+b)"><span data-icon="sidebar"></span></button>
       <div class="head-title" id="headTitle">new session</div>
+      <button class="proj-strip" id="projStrip" type="button" hidden title="project details"><span class="ps-mode">ARCHITECT</span><span id="psStage"></span><span class="ps-health" id="psHealth"></span><span id="psVer"></span><span class="ps-store" id="psStore"></span></button>
       <div class="spacer"></div>
       <button class="icon-btn" id="settingsBtn" type="button" title="settings (ctrl+,)"><span data-icon="gear"></span></button>
     </header>
@@ -671,7 +748,7 @@ main { container-type: inline-size; container-name: main; }
       <div class="thread" id="thread"></div>
       <div class="empty" id="empty">
         <div class="logo-crop"><img src="logo.png" alt="NULL"></div>
-        <p class="empty-tag">system ready // awaiting input</p>
+        <p class="empty-tag" id="emptyTag">system ready // awaiting input</p>
       </div>
     </div>
 
@@ -848,6 +925,15 @@ main { container-type: inline-size; container-name: main; }
 </aside>
 
 <div class="toasts" id="toasts" role="status"></div>
+
+<div class="modal-scrim" id="projScrim"></div>
+<div class="modal proj-modal" id="projModal" role="dialog" aria-label="project details">
+  <div class="modal-head">
+    <h3 id="projModalTitle">PROJECT</h3>
+    <button class="icon-btn" id="projClose" type="button" title="close (esc)"><span data-icon="x"></span></button>
+  </div>
+  <div class="modal-body" id="projBody"></div>
+</div>
 
 <script>
 "use strict";
@@ -1380,8 +1466,10 @@ function renderHistory() {
   const q = $("search").value.trim().toLowerCase();
   $("searchBox").classList.toggle("has-q", !!q);
   box.innerHTML = "";
-  const list = sessions.filter(s => matches(s, q));
-  if (!sessions.length) box.innerHTML = '<div class="hist-empty">no sessions yet</div>';
+  // the sidebar shows the threads of the open project (or the scratch chats when no project is open)
+  const inView = sessions.filter(s => (s.projectId || null) === (ui.projectId || null));
+  const list = inView.filter(s => matches(s, q));
+  if (!inView.length) box.innerHTML = '<div class="hist-empty">' + (ui.projectId ? "no threads yet. say what you're building." : "no sessions yet") + "</div>";
   else if (!list.length) box.innerHTML = '<div class="hist-empty">nothing matches "' + esc(q) + '"</div>';
   const ordered = list.filter(s => s.pinned).concat(list.filter(s => !s.pinned));
   let lastGroup = null;
@@ -1409,7 +1497,8 @@ function renderHistory() {
     item.title = s.title;
     box.appendChild(item);
   }
-  $("sideMeta").textContent = sessions.length ? sessions.length + (sessions.length === 1 ? " chat" : " chats") : "";
+  const noun = ui.projectId ? ["thread", "threads"] : ["chat", "chats"];
+  $("sideMeta").textContent = inView.length ? inView.length + " " + noun[inView.length === 1 ? 0 : 1] : "";
   freshId = null;
 }
 
@@ -1568,6 +1657,7 @@ function buildMsg(m, i) {
     md.innerHTML = MD.render(m.content);
     el.appendChild(md);
     if (m.actions && m.actions.length) el.appendChild(renderSteps(m.actions));
+    if (m.patch) el.appendChild(renderPatch(m, i));
     const meta = [];
     if (m.stopped) meta.push("stopped");
     if (m.truncated) meta.push("hit the length cap · say \"continue\"");
@@ -1630,6 +1720,10 @@ thread.addEventListener("click", async e => {
   else if (act === "edit-cancel") pendingEditCancel();
   else if (act === "edit-save") commitEdit();
   else if (act === "regen") regenerate();
+  else if (act === "patch-selected" || act === "patch-all" || act === "patch-reject") {
+    const card = btn.closest(".patch");
+    if (card) decidePatch(Number(card.dataset.i), act.slice(6));
+  }
 });
 
 /* ================================================================
@@ -2020,7 +2114,7 @@ const replyBudget = (api, promptTokens) => { const tpm = tpmLimits[api]; return 
 function buildApiMessages(history, api) {
   return CORE.buildMessages({
     history, systemPrompt: settings.systemPrompt, styleLock: settings.styleLock,
-    vaultContext, memories,
+    projectContext: projectContextFor(history), vaultContext, memories,
     budget: inputBudget(api || modelInfo().api)
   });
 }
@@ -2108,6 +2202,7 @@ async function send() {
   let s = currentSession();
   if (!s) {
     s = { id: uid(), title: makeTitle(text, pendingFiles), messages: [], created: Date.now(), pinned: false };
+    if (inProject()) s.projectId = activeProject.state.id;   // a new thread in the open project
     sessions.unshift(s);
     currentId = s.id; freshId = s.id;
   }
@@ -2148,6 +2243,8 @@ async function generate(s, step) {
   const t0 = performance.now();
   const vaultOn = vaultActive();
   vaultContext = vaultOn ? vaultSummary() : "";
+  // a thread of the open project: null sees the project state and may propose one patch batch
+  const projOn = inProject() && (s.projectId || null) === ui.projectId;
   // images attached to the newest message: that turn goes to a groq vision model
   const lastMsg = s.messages[s.messages.length - 1];
   const imgs = lastMsg && lastMsg.role === "user" && !lastMsg.tool ? (imageStore.get(lastMsg) || []) : [];
@@ -2158,7 +2255,8 @@ async function generate(s, step) {
   const pickedModel = imgs.length && !(mi.backup && mi.provider === "gemini") ? vision[0] : mi;
   // code work: code files, or asking for scripts/fixes (decides whether flash may answer)
   const askMsg = [...s.messages].reverse().find(x => x.role === "user" && !x.tool);
-  const coding = CORE.isCodingTask(askMsg ? askMsg.content : "", askMsg && askMsg.files);
+  // architect turns are heavy reasoning too: they never fall over to the small flash model while a backup exists
+  const coding = projOn || CORE.isCodingTask(askMsg ? askMsg.content : "", askMsg && askMsg.files);
   const usedModel = pickedModel;
   const { messages } = buildApiMessages(s.messages, pickedModel.api);
   if (imgs.length) {
@@ -2233,8 +2331,10 @@ async function generate(s, step) {
   let memAdded = 0;
   if (!aborted && !error) for (const f of stripped.facts) if (addMemory(f, "auto")) memAdded++;
   if (memAdded) { renderMemories(); toast("Memory updated", "save"); }
-  if (reply.trim() || actions.length) {
+  const hasBatch = projOn && !aborted && !error && /\[\[\s*STATE_PATCH_BATCH/i.test(rawReply);
+  if (reply.trim() || actions.length || hasBatch) {
     const m = { role: "assistant", content: reply, model: (final && final.model ? final.model : usedModel).label };
+    if (hasBatch) { m.id = "m_" + uid(); m.patch = await makePatch(rawReply, m); }
     if (actions.length) m.actions = actions.map(a => ({ type: a.type || "?", path: a.path || a.parent || a.title || a.query || a.file || "", state: "run", message: "" }));
     if (memAdded) m.memory = memAdded;
     if (thought) m.thought = thought;
@@ -2613,9 +2713,9 @@ $("vaultDetect").onclick = async () => {
   if (r.vaults.length > 1) toast("also found: " + r.vaults.slice(1, 3).join(", "), "chip");
 };
 
-/* ---- helper connection: checked at boot, when the window comes back, and every 30s while it's down.
+/* ---- helper connection: checked at boot, when the window comes back, and while it's down every 30s backing off to 5 min.
    (this used to piggyback on the roblox studio poll; now the vault stands on its own.) ---- */
-let helperTimer = 0;
+let helperTimer = 0, helperRetry = 30000;
 async function checkHelper() {
   const r = await bridgeFetch("/status");
   const was = helper.up;
@@ -2627,10 +2727,15 @@ async function checkHelper() {
     if (!vault.configured && settings.vaultPath) await setVaultPath(settings.vaultPath, true);
     else if (!vault.configured) await autoDetectVault();
     archiveLegacyChats();
-  } else if (!helper.up && was) { vault.ok = false; renderVault(); }
+    // projects: the disk copy becomes available (a browser-only change gets pushed to disk here)
+    if (projectsBooted) { reloadActiveProject(); refreshProjectList(); }
+  } else if (!helper.up && was) { vault.ok = false; renderVault(); renderProject(); }
   else renderVault();
+  if (!projectsBooted) bootProjects();
+  // while it's down: retry after 30s, then back off up to 5 min (coming back to the window checks right away)
   clearTimeout(helperTimer);
-  if (!helper.up) helperTimer = setTimeout(checkHelper, 30000);
+  if (helper.up) helperRetry = 30000;
+  else { helperTimer = setTimeout(checkHelper, helperRetry); helperRetry = Math.min(helperRetry * 2, 300000); }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkHelper(); });
 
@@ -2642,10 +2747,11 @@ let archiving = false;
 async function archiveLegacyChats() {
   const done = loadJSON(LS_MIGRATIONS, {});
   if (done.robloxArchive || archiving) return;
-  if (!sessions.length) { done.robloxArchive = { at: Date.now(), count: 0 }; saveJSON(LS_MIGRATIONS, done); return; }
+  const legacy = sessions.filter(s => !s.projectId);   // project threads are never part of the old-chat archive
+  if (!legacy.length) { done.robloxArchive = { at: Date.now(), count: 0 }; saveJSON(LS_MIGRATIONS, done); return; }
   if (!helper.up || helper.version < 3) return;   // try again next time the helper shows up
   archiving = true;
-  const snapshot = sessions.slice();
+  const snapshot = legacy;
   const r = await bridgeFetch("/archive/chats", { method: "POST", body: JSON.stringify({ sessions: snapshot, memories }), timeout: VAULT_TIMEOUT });
   archiving = false;
   if (!r.ok || r.count !== snapshot.length) { toast("couldn't archive old chats (" + (r.error || "unknown") + "). they stay here for now.", "x"); return; }
@@ -2734,6 +2840,319 @@ async function runVaultStep(s, m, msgEl, actions, step) {
   if (failed) toast(failed + (failed === 1 ? " action failed, null will try to fix it" : " actions failed, null will try to fix them"), "x");
   await generate(s, step + 1);
 }
+
+/* ================================================================
+   projects (phase 3): one project owns many threads. every thread reads the same project state
+   and can only PROPOSE changes; null_state.js validates them and the user approves on the patch card.
+   ================================================================ */
+const ST = window.NULL_STATE;
+const store = window.NULL_STORE.createStore(bridgeFetch, () => helper.up && helper.version >= 4);
+let activeProject = null;       // full project container for ui.projectId
+let projectList = [];
+let projectsBooted = false;
+let lastSaveWhere = "";
+let patchBusy = false;
+const inProject = () => !!(activeProject && ui.projectId && activeProject.state.id === ui.projectId);
+const sessionInView = s => (s.projectId || null) === (ui.projectId || null);
+const stageLabel = st => String(st || "").replace(/_/g, " ").toLowerCase();
+
+async function bootProjects() {
+  projectsBooted = true;
+  projectList = await store.list();
+  if (ui.projectId) {
+    const r = await store.load(ui.projectId);
+    if (r.project) { activeProject = r.project; lastSaveWhere = r.from === "disk" ? "disk" : store.where(); }
+    else { ui.projectId = null; saveUI(); }
+  }
+  renderProject(); renderHistory(); renderThread();
+}
+async function refreshProjectList() { projectList = await store.list(); if ($("projMenu").classList.contains("open")) renderProjectMenu(); }
+async function reloadActiveProject(preferDisk) {
+  if (!ui.projectId) return;
+  const r = await store.load(ui.projectId, { preferDisk: !!preferDisk });
+  if (r.project) { activeProject = r.project; lastSaveWhere = r.from === "disk" || r.pushed ? "disk" : store.where(); }
+  if (r.conflict) toast("this project changed on disk in another window; that copy wins", "x");
+  renderProject(); rerenderPatchCards();
+}
+// every change is saved right away. a conflict means another NULL window saved a newer version: take that one
+async function persistProject(next) {
+  const r = await store.save(next);
+  if (r.conflict) {
+    toast("another NULL window changed this project. reloaded it: check the card and approve again.", "x");
+    await reloadActiveProject(true);
+    return false;
+  }
+  if (!r.ok) { toast("couldn't save the project: " + (r.error || "unknown error"), "x"); return false; }
+  activeProject = next;
+  lastSaveWhere = r.where;
+  if (r.where === "browser" && r.error) toast("saved in the browser only: " + r.error, "x");
+  refreshProjectList();
+  renderProject();
+  return true;
+}
+async function switchProject(id) {
+  if (generating) stopGeneration();
+  closeProjectMenu();
+  id = id || null;
+  activeProject = null;
+  if (id) {
+    const r = await store.load(id);
+    if (!r.project) { toast("couldn't open that project", "x"); id = null; }
+    else { activeProject = r.project; lastSaveWhere = r.from === "disk" || r.pushed ? "disk" : store.where(); }
+  }
+  ui.projectId = id; saveUI();
+  currentId = null; pendingEditCancel();
+  renderProject(); renderThread(); renderHistory();
+  promptEl.focus();
+}
+async function newProject(name) {
+  name = String(name || "").replace(/\s+/g, " ").trim();
+  if (!name) { toast("give the project a name", "x"); $("projNewName") && $("projNewName").focus(); return; }
+  const p = ST.createProject({ id: "p_" + uid(), name: name.slice(0, 120) });
+  const r = await store.save(p);
+  if (!r.ok) { toast("couldn't create the project: " + (r.error || "unknown error"), "x"); return; }
+  await refreshProjectList();
+  await switchProject(p.state.id);
+  toast("project created · saved " + (r.where === "disk" ? "to data/projects" : "in the browser (helper off)"), "save");
+}
+
+/* ---- switcher menu ---- */
+const projMenu = $("projMenu");
+function renderProjectMenu() {
+  const old = $("projNewName");
+  const typed = old ? old.value : "", focused = old && document.activeElement === old;
+  projMenu.innerHTML = "";
+  const add = (id, name, sub) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.setAttribute("role", "menuitem");
+    b.className = "proj-item" + ((id || null) === (ui.projectId || null) ? " on" : "");
+    b.dataset.proj = id || "";
+    b.innerHTML = "<span></span><small></small>";
+    b.firstChild.textContent = name; b.lastChild.textContent = sub;
+    projMenu.appendChild(b);
+  };
+  for (const p of projectList) add(p.id, p.name, "v" + p.version + " · " + stageLabel(p.stage));
+  add(null, "scratch chats", "no project · nothing gets recorded");
+  projMenu.insertAdjacentHTML("beforeend", '<div class="proj-sep"></div><div class="proj-new"><input id="projNewName" maxlength="120" placeholder="new project name" spellcheck="false" autocomplete="off"><button class="btn sm solid" type="button" id="projNewBtn">create</button></div>');
+  $("projNewName").value = typed;
+  if (focused) $("projNewName").focus();
+}
+function openProjectMenu() { renderProjectMenu(); projMenu.classList.add("open"); $("projBtn").setAttribute("aria-expanded", "true"); refreshProjectList(); }
+function closeProjectMenu() { projMenu.classList.remove("open"); $("projBtn").setAttribute("aria-expanded", "false"); }
+$("projBtn").onclick = e => { e.stopPropagation(); projMenu.classList.contains("open") ? closeProjectMenu() : openProjectMenu(); };
+projMenu.addEventListener("click", e => {
+  e.stopPropagation();
+  if (e.target.closest("#projNewBtn")) { newProject($("projNewName").value); return; }
+  const b = e.target.closest("[data-proj]");
+  if (b) switchProject(b.dataset.proj || null);
+});
+projMenu.addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.id === "projNewName") { e.preventDefault(); newProject(e.target.value); }
+  if (e.key === "Escape") { e.stopPropagation(); closeProjectMenu(); $("projBtn").focus(); }
+});
+document.addEventListener("pointerdown", e => { if (projMenu.classList.contains("open") && !e.target.closest("#proj")) closeProjectMenu(); });
+
+/* ---- header strip + details panel ---- */
+function renderProject() {
+  const on = inProject();
+  $("projName").textContent = on ? activeProject.state.meta.name : "scratch chats";
+  $("newChatLbl").textContent = on ? "new thread" : "new session";
+  $("newChatBtn").title = (on ? "new thread in this project" : "new session") + " (ctrl+shift+o)";
+  $("emptyTag").textContent = on ? "architect // what are we building?" : "system ready // awaiting input";
+  const strip = $("projStrip");
+  strip.hidden = !on;
+  if (on) {
+    const s = activeProject.state, h = ST.health(s);
+    $("psStage").textContent = stageLabel(s.meta.stage);
+    $("psHealth").textContent = h.symbol;
+    $("psVer").textContent = "v" + s.version;
+    $("psStore").textContent = lastSaveWhere === "browser" || store.where() === "browser" ? "browser" : "disk";
+    strip.title = s.meta.name + " · health: " + h.level.replace("_", " ") + "\n" + h.reasons.join("\n") + "\nclick for details";
+  }
+  if ($("projModal").classList.contains("open")) renderProjectPanel();
+}
+function renderProjectPanel() {
+  if (!inProject()) { closeProjectPanel(); return; }
+  const s = activeProject.state, h = ST.health(s);
+  $("projModalTitle").textContent = "PROJECT · " + s.meta.name.toUpperCase();
+  $("projBody").innerHTML =
+    '<div class="pd-sec"><h4>HEALTH</h4><div class="pd-health"></div></div>' +
+    '<div class="pd-sec"><h4></h4><pre></pre></div>' +
+    '<div class="pd-sec"><h4>PATCH LOG</h4><div class="pd-log"></div></div>' +
+    '<div class="field-hint" id="pdWhere"></div>';
+  const hb = $("projBody").querySelector(".pd-health");
+  hb.textContent = h.symbol + " " + h.level.replace("_", " ") + " \u2014 " + h.reasons.join("; ");
+  const secs = $("projBody").querySelectorAll(".pd-sec");
+  secs[1].querySelector("h4").textContent = "STATE · V" + s.version + " · " + s.meta.stage;
+  secs[1].querySelector("pre").textContent = ST.digest(s, { maxTokens: 6000 });
+  const log = $("projBody").querySelector(".pd-log");
+  const entries = activeProject.patchLog.slice(-25).reverse();
+  if (!entries.length) log.textContent = "nothing proposed yet.";
+  for (const e of entries) {
+    const row = document.createElement("div");
+    row.innerHTML = "<span></span><span class=\"st\"></span><span></span><span></span>";
+    const c = row.children;
+    c[0].textContent = "#" + e.n;
+    c[1].textContent = e.status;
+    c[2].textContent = (e.summary || (e.ops && e.ops.length ? e.ops.map(o => o.op).join(", ") : "")) + (e.actor === "human" ? " (you)" : "");
+    c[3].textContent = e.appliedVersion ? "v" + e.appliedVersion : "";
+    log.appendChild(row);
+  }
+  $("pdWhere").textContent = store.where() === "disk"
+    ? "saved to E:\\NULL\\data\\projects\\" + s.id + "\\project_state.json"
+    : "saved in this browser only. open null from its shortcut to save to disk.";
+}
+function openProjectPanel() { if (!inProject()) return; renderProjectPanel(); $("projModal").classList.add("open"); $("projScrim").classList.add("open"); }
+function closeProjectPanel() { $("projModal").classList.remove("open"); $("projScrim").classList.remove("open"); }
+$("projStrip").onclick = openProjectPanel;
+$("projClose").onclick = closeProjectPanel;
+$("projScrim").onclick = closeProjectPanel;
+
+/* ---- what the model sees: the digest, the rules, and how its last proposal went ---- */
+function projectFeedback(history) {
+  const last = [...history].reverse().find(m => m.role === "assistant");
+  const p = last && last.patch;
+  if (!p) return "";
+  const errs = list => (list || []).slice(0, 6).map(e => "- step " + e.step + ": " + e.message).join("\n");
+  if (p.status === "invalid" || p.status === "stale" || p.status === "rejected")
+    return "your last STATE_PATCH_BATCH was refused, nothing was recorded:\n" + errs(p.errors || (p.result && p.result.errors)) + "\nif it still matters, propose a corrected batch against the current version.";
+  if (p.status === "pending") return "your last proposal is still waiting for the user's approval. don't repeat it.";
+  if (p.status === "declined") return "the user rejected your last proposal" + (p.summary ? " (" + p.summary + ")" : "") + ". don't propose it again unless they ask.";
+  if (p.status === "partial" && p.ops && p.result) {
+    const kept = new Set(p.result.approved);
+    const left = p.ops.map((o, k) => kept.has(k) ? null : o.after).filter(Boolean).slice(0, 6);
+    return "the user approved part of your last proposal. not approved: " + left.join("; ") + ". don't propose those again unless they ask.";
+  }
+  return "";
+}
+function projectContextFor(history) {
+  if (!inProject()) return "";
+  const s = activeProject.state;
+  return CORE.projectBlock({ digest: ST.digest(s, { maxTokens: 900 }), version: s.version, stage: s.meta.stage, feedback: projectFeedback(history || []) });
+}
+
+/* ---- the patch preview card ---- */
+// a reply's batch -> what the card stores. invalid batches are logged in the project right away
+async function makePatch(raw, m) {
+  const v = ST.validateBatch(activeProject, raw, { actor: "ai" });
+  const parsed = ST.parseBatch(raw);
+  const p = { projectId: activeProject.state.id, batch: v.batch || parsed.batch || null, summary: (v.batch && v.batch.summary) || "" };
+  if (v.ok) {
+    p.status = "pending";
+    p.baseVersion = v.batch.baseVersion;
+    p.ops = v.ops.map(o => ({ label: o.label, preTicked: o.preTicked, before: o.describe.before, after: o.describe.after }));
+    p.ticks = v.ops.map(o => o.preTicked);
+  } else {
+    p.status = v.status === "stale" ? "stale" : "invalid";
+    p.errors = v.errors;
+    const logged = ST.approveBatch(activeProject, raw, { actor: "ai", sourceThreadId: currentId, sourceMessageId: m.id });
+    await persistProject(logged.project);
+  }
+  return p;
+}
+function renderPatch(m, i) {
+  const p = m.patch;
+  const pending = p.status === "pending";
+  const box = document.createElement("div");
+  box.className = "patch";
+  box.dataset.i = i;
+  box.innerHTML = '<div class="patch-head"><span class="patch-t">PROPOSED CHANGES</span><span class="patch-meta"></span></div>';
+  const base = p.baseVersion || (p.batch && p.batch.baseVersion);
+  box.querySelector(".patch-meta").textContent = ((p.batch && p.batch.mode) || "architect") + (base ? " · base v" + base : "") + (p.ops ? " · " + p.ops.length + (p.ops.length === 1 ? " change" : " changes") : "");
+  if (p.summary) { const d = document.createElement("div"); d.className = "patch-sum"; d.textContent = p.summary; box.appendChild(d); }
+  if (p.ops) {
+    const list = document.createElement("div");
+    list.className = "patch-ops";
+    const kept = p.result && Array.isArray(p.result.approved) ? new Set(p.result.approved) : new Set();
+    p.ops.forEach((o, k) => {
+      const row = document.createElement("label");
+      row.className = "patch-op" + (o.preTicked ? "" : " risky") + (pending ? "" : " done" + (kept.has(k) ? "" : " skipped"));
+      row.innerHTML = (pending ? '<input type="checkbox" data-pop="' + k + '">' : '<span class="po-mark"></span>') +
+        '<span class="po-label"></span><span class="po-change"><span class="po-before"></span><span class="po-arrow">\u2192</span><span class="po-after"></span></span>';
+      if (pending) row.querySelector("input").checked = !!p.ticks[k];
+      else row.querySelector(".po-mark").textContent = kept.has(k) ? "\u2713" : "\u2013";
+      row.querySelector(".po-label").textContent = o.label;
+      row.querySelector(".po-before").textContent = o.before;
+      row.querySelector(".po-after").textContent = o.after;
+      row.title = o.preTicked ? "low-risk addition: ticked by default" : "consequential: needs your explicit tick";
+      list.appendChild(row);
+    });
+    box.appendChild(list);
+  }
+  if (pending) {
+    box.insertAdjacentHTML("beforeend", '<div class="patch-acts">' +
+      '<button class="btn sm solid" type="button" data-act="patch-selected">approve selected</button>' +
+      '<button class="btn sm" type="button" data-act="patch-all">approve all</button>' +
+      '<button class="btn sm" type="button" data-act="patch-reject">reject</button>' +
+      '<span class="hint">nothing is saved until you approve</span></div>');
+    return box;
+  }
+  const st = document.createElement("div");
+  const r = p.result || {};
+  const errs = p.errors || r.errors || [];
+  let head = "";
+  if (p.status === "applied") head = "\u2713 approved \u00b7 saved as v" + r.version;
+  else if (p.status === "partial") head = "\u2713 approved " + (r.approved || []).length + " of " + p.ops.length + " \u00b7 saved as v" + r.version;
+  else if (p.status === "declined") head = "\u2717 rejected by you \u00b7 nothing changed";
+  else if (p.status === "stale") head = "\u2717 stale: the project moved on since this was proposed \u00b7 nothing changed";
+  else head = "\u2717 the validator refused this batch \u00b7 nothing changed";
+  st.className = "patch-status" + (p.status === "applied" || p.status === "partial" ? "" : " bad");
+  st.textContent = head;
+  const ids = Object.entries(r.ids || {});
+  const notes = [];
+  if (ids.length) notes.push("new ids: " + ids.map(([ref, id]) => ref + " \u2192 " + id).join(", "));
+  for (const u of r.unticked || []) notes.push("unticked " + (u.index + 1) + ": " + u.reason);
+  for (const e of errs.slice(0, 8)) notes.push((e.index >= 0 ? "change " + (e.index + 1) + ", " : "") + "step " + e.step + ": " + e.message);
+  if (notes.length) {
+    const ul = document.createElement("ul");
+    for (const n of notes) { const li = document.createElement("li"); li.textContent = n; ul.appendChild(li); }
+    st.appendChild(ul);
+  }
+  box.appendChild(st);
+  return box;
+}
+function rerenderPatch(i) {
+  const s = currentSession();
+  const m = s && s.messages[i];
+  const old = thread.querySelector('.patch[data-i="' + i + '"]');
+  if (m && m.patch && old) old.replaceWith(renderPatch(m, i));
+}
+function rerenderPatchCards() {
+  const s = currentSession();
+  if (s) s.messages.forEach((m, i) => { if (m.patch) rerenderPatch(i); });
+}
+async function decidePatch(i, how) {
+  const s = currentSession();
+  const m = s && s.messages[i];
+  if (!m || !m.patch || m.patch.status !== "pending" || patchBusy) return;
+  if (!inProject() || m.patch.projectId !== activeProject.state.id) { toast("open this thread's project first", "x"); return; }
+  const p = m.patch;
+  const approved = how === "all" ? p.ops.map((_, k) => k) : how === "reject" ? [] : p.ticks.map((t, k) => (t ? k : -1)).filter(k => k >= 0);
+  if (how === "selected" && !approved.length) { toast("nothing is ticked. use reject to turn the whole batch down", "x"); return; }
+  patchBusy = true;
+  const r = ST.approveBatch(activeProject, p.batch, { actor: "ai", approved, sourceThreadId: s.id, sourceMessageId: m.id || "m" + i });
+  const saved = await persistProject(r.project);
+  patchBusy = false;
+  if (!saved) { rerenderPatch(i); return; }
+  const unticked = new Set((r.unticked || []).map(u => u.index));
+  p.status = r.status === "rejected" && !r.ok ? "rejected" : r.status;
+  p.result = { version: r.version || null, ids: r.ids || {}, approved: r.ok && r.status !== "declined" ? approved.filter(k => !unticked.has(k)) : [], unticked: r.unticked || [], errors: r.errors || [] };
+  touchSession(s); saveSessions();
+  rerenderPatch(i);
+  if (r.status === "applied" || r.status === "partial") toast("project saved as v" + r.version + (lastSaveWhere === "disk" ? "" : " (browser only)"), "save");
+  else if (r.status === "declined") toast("proposal rejected. nothing changed.", "x");
+  else toast("not applied: " + ((r.errors && r.errors[0] && r.errors[0].message) || r.status), "x");
+}
+thread.addEventListener("change", e => {
+  const cb = e.target.closest("[data-pop]");
+  if (!cb) return;
+  const card = cb.closest(".patch");
+  const s = currentSession();
+  const m = s && card && s.messages[Number(card.dataset.i)];
+  if (!m || !m.patch || m.patch.status !== "pending") return;
+  m.patch.ticks[Number(cb.dataset.pop)] = cb.checked;
+  saveSessions();
+});
 
 /* ---- vision: image turns go to llama 4 (scout first, maverick as backup) ---- */
 const VISION_CANDIDATES = CORE.VISION_CANDIDATES;
@@ -3180,6 +3599,8 @@ document.addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
   if (e.key === "Escape") {
     if (menuOpen()) { closeMenu(true); return; }
+    if ($("projModal").classList.contains("open")) { closeProjectPanel(); return; }
+    if ($("projMenu").classList.contains("open")) { closeProjectMenu(); return; }
     if ($("drawer").classList.contains("open")) { closeDrawer(); return; }
     if (generating) { stopGeneration(); return; }
     if (editing) { pendingEditCancel(); return; }

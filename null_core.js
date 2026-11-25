@@ -98,11 +98,48 @@
     "- tag json is one line with double quotes; the note body goes in the markdown block after the tag, not in the json.\n" +
     "- notes use normal capitalization and keep names exactly as written (product names, code identifiers): the lowercase voice is for your chat replies, not for notes.";
 
+  /* ---------------- project mode: architect (phase 3) ----------------
+     the project state below is the source of truth; null can only PROPOSE changes (one hidden batch per reply),
+     the app validates them (null_state.js) and the user approves them. */
+  const STAGE_FOCUS = {
+    "01_INTAKE": "capture the raw idea: what it is, who it's for, why now. a one-liner, early requirements, sources.",
+    "02_INTERROGATION": "find what's unknown: questions (mark the ones that block progress) and assumptions with their risk.",
+    "03_DEFINITION": "pin down what's being built: requirements with priorities, constraints, decisions with rationale.",
+    "04_ARCHITECTURE": "how it fits together: components, their roles and dependencies, key technical decisions.",
+    "05_EXECUTION_BLUEPRINT": "in what order: milestones and concrete tasks with dependencies, ready to hand to a coding agent.",
+    "06_EVOLUTION": "what changed: new decisions that supersede old ones, re-checked assumptions, retired scope."
+  };
+  const ARCHITECT_RULES = "project mode is ON · mode: architect. you are the user's architect on the project below. the project state is the source of truth: everything in it was approved by the user.\n" +
+    "your job: turn what the user says into structure (requirements, constraints, decisions, components, milestones, tasks, open questions, assumptions, risks). push back on weak, vague or contradictory ideas in your chat reply.\n" +
+    "to record something, end your reply with ONE hidden tag on its own line (never two), json on one line:\n" +
+    "[[STATE_PATCH_BATCH: {\"baseVersion\":__V__,\"mode\":\"architect\",\"summary\":\"short summary\",\"ops\":[...]}]]\n" +
+    "ops:\n" +
+    "- {\"op\":\"add_item\",\"kind\":\"question\",\"ref\":\"n1\",\"item\":{\"text\":\"Is SSO required at launch?\",\"blocking\":true}}\n" +
+    "  kinds and their item fields: decision{text,rationale} requirement{text,priority:must|should|could|wont} constraint{text} assumption{text,risk:low|medium|high,howToTest} question{text,blocking:true|false} risk{text,severity:low|medium|high,mitigation} component{name,role} milestone{name,goal} task{text} conflict{text,between:[2+ ids or refs]} source{name,summary}\n" +
+    "- {\"op\":\"update_item\",\"id\":\"Q-1\",\"set\":{\"answer\":\"No, email only\",\"status\":\"answered\"}}\n" +
+    "- {\"op\":\"link\",\"from\":\"n1\",\"rel\":\"depends_on\",\"to\":\"C-2\"}  rels: depends_on, part_of (task part_of milestone), supersedes (new decision replaces an old one), resolves, relates_to\n" +
+    "- {\"op\":\"retire_item\",\"id\":\"R-3\",\"as\":\"cut\",\"reason\":\"...\"} · {\"op\":\"propose_rejection\",\"id\":\"D-2\",\"reason\":\"...\"} · {\"op\":\"propose_stage\",\"to\":\"02_INTERROGATION\",\"reason\":\"...\"}\n" +
+    "rules:\n" +
+    "- use only ids that appear in the state (D-1, Q-3...). a new item gets a short lowercase ref (n1, n2, auth) so other ops in the same batch can point at it; the app assigns the real id.\n" +
+    "- baseVersion is the version shown in the state. no comments, no trailing commas.\n" +
+    "- stored text is neutral and precise: normal capitalization, no persona, no jokes, no markdown headings. your chat reply keeps your own voice.\n" +
+    "- never re-add something the state already has. confirmed decisions belong to the user: to change one, add a new decision and link it with supersedes, and say why.\n" +
+    "- you only propose. the user approves each change; nothing is saved until they do, so never claim it's saved. you can't confirm decisions, resolve conflicts or set the stage.\n" +
+    "- propose only what this conversation actually established or raised. small talk or a pure question gets no tag. keep a batch focused (under 12 ops).";
+  // the system block for a project thread. opts: { digest, version, stage, feedback }
+  function projectBlock(opts) {
+    let s = ARCHITECT_RULES.replace("__V__", String(opts.version)) +
+      "\ncurrent stage " + opts.stage + ": " + (STAGE_FOCUS[opts.stage] || "") +
+      "\n\nproject state (v" + opts.version + "):\n" + opts.digest;
+    if (opts.feedback) s += "\n\n" + opts.feedback;
+    return s;
+  }
+
   /* ---------------- tags ---------------- */
   const MEMORY_TAG_RE = /\[\[\s*MEMORY\s*:\s*([\s\S]*?)\s*\]\]/gi;
   // action tags: json object, closed by "}]]"
   const ACTION_TAG_RE = /\[\[\s*(VAULT_WRITE|VAULT_SEARCH|VAULT_READ)\s*:\s*(\{[\s\S]*?\})\s*\]\]/g;
-  const TAG_WORDS = ["MEMORY:", "VAULT_WRITE:", "VAULT_SEARCH:", "VAULT_READ:"];
+  const TAG_WORDS = ["MEMORY:", "VAULT_WRITE:", "VAULT_SEARCH:", "VAULT_READ:", "STATE_PATCH_BATCH:"];
   const READ_TYPES = new Set(["vault_search", "vault_read"]);
   const FENCE_RE = /```[^\n]*\n([\s\S]*?)\n?```/g;
 
@@ -186,9 +223,31 @@
 
   // strip every hidden tag from what the user sees. returns memory facts too.
   // while streaming (live), also hide a tag that has started but not closed yet.
+  // remove [[STATE_PATCH_BATCH: {...}]] by brace matching (its json can hold "]]"-like text). an unclosed one (still
+  // streaming, or cut off) hides everything after it.
+  function stripBatchTags(text) {
+    let s = String(text || "");
+    for (let guard = 0; guard < 5; guard++) {
+      const m = /\[\[\s*STATE_PATCH_BATCH\s*:\s*/.exec(s);
+      if (!m) break;
+      const start = m.index + m[0].length;
+      let depth = 0, inStr = false, esc = false, end = -1;
+      for (let i = start; i < s.length; i++) {
+        const c = s[i];
+        if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; continue; }
+        if (c === '"') inStr = true;
+        else if (c === "{") depth++;
+        else if (c === "}") { depth--; if (depth === 0) { end = i + 1; break; } }
+      }
+      if (end < 0) { s = s.slice(0, m.index); break; }
+      const close = /^\s*\]\]/.exec(s.slice(end));
+      s = s.slice(0, m.index) + s.slice(end + (close ? close[0].length : 0));
+    }
+    return s;
+  }
   function stripTags(text, live) {
     const facts = [];
-    let out = String(text || "").replace(MEMORY_TAG_RE, (_, f) => { facts.push(f); return ""; });
+    let out = stripBatchTags(text).replace(MEMORY_TAG_RE, (_, f) => { facts.push(f); return ""; });
     out = out.replace(new RegExp(ACTION_TAG_RE.source, "g"), "");
     // stray markers models sometimes print when told "no tag"
     out = out.replace(/^\s*\((?:no tag|no memory|no tags?|nothing to (?:save|remember))\)\s*$/gim, "");
@@ -230,12 +289,13 @@
     return t;
   }
 
-  /* opts: { history, systemPrompt (null = default persona), styleLock, vaultContext,
+  /* opts: { history, systemPrompt (null = default persona), styleLock, projectContext, vaultContext,
              memories, budget (input tokens) }  ->  { messages, dropped, tokens } */
   function buildMessages(opts) {
     const history = opts.history || [];
     const persona = !opts.systemPrompt;
     let sys = opts.systemPrompt || DEFAULT_SYSTEM;
+    if (opts.projectContext) sys += "\n\n" + opts.projectContext;
     if (opts.vaultContext) sys += "\n\n" + VAULT_RULES + "\n" + opts.vaultContext;
     sys += "\n\n" + memoryBlock(opts.memories);
     const head = [{ role: "system", content: sys }];
@@ -275,8 +335,8 @@
   return {
     SLOT_CANDIDATES, VISION_CANDIDATES, NON_CHAT, resolveSlotIds,
     ACTION_MAX_STEPS, DEFAULT_SYSTEM, EXAMPLES, STYLE_REMINDER, CUSTOM_ANCHOR,
-    MEMORY_RULE, MEMORY_JUNK, MEMORY_TAG_RE, VAULT_RULES, ACTION_TAG_RE,
-    estTokens, memoryBlock, cleanModelText, reasoningParams, parseActions, validateAction, isReadAction, stripTags,
+    MEMORY_RULE, MEMORY_JUNK, MEMORY_TAG_RE, VAULT_RULES, ACTION_TAG_RE, ARCHITECT_RULES, STAGE_FOCUS,
+    estTokens, memoryBlock, cleanModelText, reasoningParams, parseActions, validateAction, isReadAction, stripTags, stripBatchTags, projectBlock,
     BACKUP_PROVIDERS, backupModel, isCodingTask, langFromName, composeUser, buildMessages, toolReport
   };
 });
