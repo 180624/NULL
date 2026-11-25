@@ -1,6 +1,6 @@
 # NULL — Public Web Edition plan
 
-**Status:** W1 built 2026-11-25 (the web build and leak test); W2 onward planned.
+**Status:** W1 and W2 built 2026-11-25 (the web build, leak test, and `/api/chat`); W3 onward planned.
 
 **Ground rule:** the local `NULL.exe` setup stays exactly as it is. The web edition is a second build target (`web/`) made from the same engine files. It never reads `E:\NULL\data\` or `.env`, and never changes them.
 
@@ -31,6 +31,54 @@
   - every script compiles, and the client core works
   - the fences are balanced
   - the local core still has everything `NULL.exe` needs
+
+## W2 as built
+
+- **`web/server/chat.js`: `handleChat(request, env, deps)`.** One function on web standards (Request, Response, fetch, streams), so the same file runs on Cloudflare, Vercel's edge runtime or Node 18+. Hooking it up to the chosen host is W6.
+- **What the client sends:** `{ tier, messages, project, customInstructions, memories, styleLock, temperature }`.
+  - Only user and assistant turns, as text. A client "system" turn, tool turns and images are dropped.
+  - The last 40 turns, 48k characters in all (the newest always stays), 12k characters per turn, 256 KB per request.
+  - The project fields are checked: mode and stage must be real ones, and the version a whole number.
+- **The prompt is built on the server** by the same `null_core.js` `buildMessages`:
+  1. `CORE_SYSTEM_PROMPT`
+  2. the fenced custom instructions
+  3. the mode rules and project digest
+  4. memory
+  5. then the persona examples and the conversation, with the style reminder
+
+  A test proves that no client input can come before the core or add a second system message.
+- **Models:** `MODEL_CORE` / `MODEL_DEEP` from env (Deep falls back to Core when unset). The hosted key `AI_API_KEY` goes only into the upstream `Authorization` header, and `AI_BASE_URL` is any OpenAI-compatible endpoint.
+- **What goes back:** each upstream event is rebuilt so it carries only `delta.content`, `delta.reasoning` (counted, never shown), `finish_reason` and `usage {prompt_tokens, completion_tokens}`.
+  - Model IDs, request IDs, fingerprints and provider fields are dropped, as are provider headers.
+  - Provider errors become short generic messages: 429 → 503 "null is busy right now", anything else → 502.
+- **Hooks for later steps:**
+  - `deps.authenticate` (W4): no user = 401
+  - `deps.reserve(user, tier, turn)` (W3): can move a turn down a tier, or refuse it with `{ error, status, compute }` before the provider is called
+  - `deps.recordUsage(user, tier, usage)` (W3): runs after the stream ends
+- **`web/dev-server.js`:** `web/dist` + `/api/chat` on 127.0.0.1, with a host check, for trying the web edition locally:
+
+  ```
+  node web/build.js
+  node --env-file=web/.env.dev web/dev-server.js
+  ```
+
+  `web/.env.dev` is git-ignored; it holds `AI_BASE_URL`, `AI_API_KEY`, `MODEL_CORE` and `MODEL_DEEP`. `DEV_ALLOW_ANON=1` skips sign-in until W4.
+- **The page:**
+  - The web `buildApiMessages` (a new fence) sends only the conversation.
+  - The web `streamModel` adds the project fields, custom instructions and memories.
+  - Errors show the server's short message.
+- **Tests (`tests/chat.test.js`, against a mock provider that answers like a real one):**
+  - core first with only one system message; the fence holds
+  - nothing about the provider or model in the stream, headers or errors
+  - tier→model mapping, and the key only in the Authorization header
+  - the reserve hook can downgrade or refuse a turn
+  - bad requests are refused, and long chats are trimmed
+  - the dev server's host check
+- **Checked in a browser** through the dev server with a fake provider:
+  - chat replies stream
+  - a project batch became a proposal card and was approved as v2
+  - a NULL Deep turn ran on the deep model
+  - usage was recorded per tier
 
 ## 1. What the codebase gives us
 
@@ -188,7 +236,7 @@ These two names are all the UI ever shows. The model behind each tier is chosen 
 | Step | Work | Done when |
 |---|---|---|
 | **W1** ✅ | Fence local-only code in `NULL.html`; `web/build.js` with the allow-list; build test for leaks | `web/dist/` builds; the leak test passes; the local app is unchanged (all local tests pass) |
-| **W2** | `/api/chat` with server-side prompt assembly, streaming, a mock provider for tests | A test proves the client can't place text before the core; no provider or model names reach the client |
+| **W2** ✅ | `/api/chat` with server-side prompt assembly, streaming, a mock provider for tests | A test proves the client can't place text before the core; no provider or model names reach the client |
 | **W3** | Compute Bar: `compute_events`, `reserve_compute`, fallback tier, spend cap, the ring and card | Window math tested (rolling expiry, resets-in, 100% falls back, global cap pauses) |
 | **W4** | Supabase Auth, 13+ gate, tables + RLS, `null_store` `api` backend, profile with Custom Instructions | Two test users can't see each other's data; saves keep the 409 guard |
 | **W5** | `sample_project.json` + onboarding button; terms and privacy pages | A new account reaches a populated project in one click |

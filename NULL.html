@@ -2339,6 +2339,7 @@ function inputBudget(api) {
   return tpm ? Math.max(2400, Math.min(ctxBudget, tpm - MAX_REPLY - 300)) : ctxBudget;
 }
 const replyBudget = (api, promptTokens) => { const tpm = tpmLimits[api]; return tpm ? Math.max(1024, Math.min(MAX_REPLY, tpm - promptTokens - 300)) : MAX_REPLY; };
+/* @local-only:start */
 function buildApiMessages(history, api) {
   return CORE.buildMessages({
     history, customInstructions: settings.customInstructions, styleLock: settings.styleLock,
@@ -2346,6 +2347,17 @@ function buildApiMessages(history, api) {
     budget: inputBudget(api || modelInfo().api)
   });
 }
+/* @local-only:end */
+/* @web-only:start
+// web: the page sends only the conversation; the server builds the real prompt. the token count is an estimate for the meter
+const SERVER_PROMPT_ESTIMATE = 1800;
+function buildApiMessages(history) {
+  const conv = history.filter(m => (m.role === "user" || m.role === "assistant") && !m.tool)
+    .map(m => ({ role: m.role, content: m.role === "user" ? CORE.composeUser(m, "", {}) : m.content }));
+  const tokens = conv.reduce((a, m) => a + estTokens(m.content) + 5, SERVER_PROMPT_ESTIMATE);
+  return { messages: conv, dropped: 0, tokens };
+}
+@web-only:end */
 
 /* telemetry: context meter + speed gauge */
 function updateMeter() {
@@ -2912,11 +2924,23 @@ async function readStream(res, model, onPiece, opts) {
   });
   return final;
 }
-// every turn goes to /api/chat (step W2). the server puts null's core persona first and picks the model
+// every turn goes to /api/chat. the page sends the conversation and what it knows; the server builds the prompt
+// (null's core persona first, always) and picks the model for the tier
+function projectPayload() {
+  const s = currentSession();
+  if (!inProject() || !s || (s.projectId || null) !== ui.projectId) return null;
+  const st = activeProject.state;
+  return { mode: modeOf(s), stage: st.meta.stage, version: st.version, digest: ST.digest(st, { maxTokens: 900 }), feedback: projectFeedback(s.messages) };
+}
 async function streamGroq(picked, messages, signal, onPiece, opts) {
   const res = await fetch("/api/chat", { method: "POST", signal, headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ tier: picked.sub, messages: messages.filter(m => m.role !== "system") }) });
-  if (!res.ok) throw new Error(res.status === 404 ? "null's web server isn't live yet." : await readGroqError(res));
+    body: JSON.stringify({ tier: picked.sub, messages, project: projectPayload(), customInstructions: settings.customInstructions,
+      memories: memories.map(m => m.text), styleLock: settings.styleLock, temperature: settings.temperature }) });
+  if (!res.ok) {
+    let msg = "";
+    try { const j = await res.json(); msg = j.error || ""; if (j.compute) noteCompute(j.compute); } catch (e) {}
+    throw new Error(res.status === 404 ? "null's web server isn't live yet." : msg || "null's server answered " + res.status);
+  }
   return readStream(res, picked, onPiece, opts || {});
 }
 @web-only:end */
