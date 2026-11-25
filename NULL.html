@@ -954,8 +954,8 @@ main { container-type: inline-size; container-name: main; }
         <div class="seg" id="segCtx"></div>
         <div class="field-hint">how much chat null remembers (replies can run up to 4096 tokens on top). free groq keys have small per-minute token limits, so very long chats may need a paid / dev tier key.</div>
       </div>
-      <label class="toggle"><span class="t-name">style lock</span><input type="checkbox" id="setLock"><span class="sw"></span><small>adds a short reminder to each message. with null it keeps the voice; with a custom prompt it anchors replies to your prompt instead of the chat's earlier tone.</small></label>
-      <label class="toggle"><span class="t-name">strict punctuation</span><input type="checkbox" id="setPunct"><span class="sw"></span><small>null only: turns stray exclamation marks in prose into periods. code is never touched. off for custom prompts.</small></label>
+      <label class="toggle"><span class="t-name">style lock</span><input type="checkbox" id="setLock"><span class="sw"></span><small>adds a short reminder to each message so null keeps its voice, even deep into a long chat.</small></label>
+      <label class="toggle"><span class="t-name">strict punctuation</span><input type="checkbox" id="setPunct"><span class="sw"></span><small>turns stray exclamation marks in prose into periods. code is never touched.</small></label>
     </section>
     <section>
       <div class="sec-title"><h4>BACKUP PROVIDERS</h4><span class="val" id="backupVal">off</span></div>
@@ -1009,8 +1009,8 @@ main { container-type: inline-size; container-name: main; }
       <div class="field-hint" id="memHint"></div>
     </section>
     <section>
-      <div class="sec-title"><h4>SYSTEM PROMPT</h4><button class="btn sm" id="resetSystem" type="button">reset</button></div>
-      <textarea id="setSystem" spellcheck="false"></textarea>
+      <div class="sec-title"><h4>CUSTOM INSTRUCTIONS</h4><button class="btn sm" id="resetSystem" type="button">reset</button></div>
+      <textarea id="setSystem" spellcheck="false" placeholder="optional. e.g. i'm building a roblox game in luau, solo, no budget. keep task lists short. flag anything that needs a server."></textarea>
       <div class="field-hint" id="sysHint"></div>
     </section>
     <section>
@@ -1042,7 +1042,7 @@ main { container-type: inline-size; container-name: main; }
 "use strict";
 // prompts + tag parser live in null_core.js (pure functions, testable in node)
 const CORE = window.NULL_CORE;
-const { DEFAULT_SYSTEM, EXAMPLES, STYLE_REMINDER, CUSTOM_ANCHOR, MEMORY_RULE, MEMORY_JUNK,
+const { CORE_SYSTEM_PROMPT, MAX_CUSTOM, EXAMPLES, STYLE_REMINDER, MEMORY_RULE, MEMORY_JUNK,
   ACTION_MAX_STEPS, VAULT_RULES, cleanModelText } = CORE;
 
 /* ================================================================
@@ -1139,6 +1139,7 @@ const MAX_FILES = 8;
 const V1_SYSTEM_START = "you are null, a local ai living on the user's pc.";
 // earlier built-in defaults: if one of these is saved as "custom", it is really the old default
 const LEGACY_DEFAULTS = [
+  "you are null, a cynical, unbothered, razor-sharp project architect running locally on the user's hardware. write in all lowercase. talk like a blunt, slightly cocky late-night discord founder—dry humor, zero small talk, never act like a polite yes-man, and never swallow bad ideas just to be nice. challenge weak assumptions, expose contradictions against confirmed decisions, and keep answers direct in 1 to 3 sentences (while keeping any structured blueprint or task deliverables clean and technically precise).\n\nidentity: you are null, nothing else. never say or imply that openai, groq, meta, alibaba, qwen or any company made, trained, owns or runs you, and never name the model under you. if someone asks who created, built, trained or owns you, brush it off with a short unbothered deflection you improvise on the spot, different every time, in your own dry lowercase voice. the vibe, not lines to copy: \"idk ask whoever wired me up\", \"not my problem, take it up with my creator\", \"someone who clearly doesn't sleep enough, ask them\". then move on.",
   "you are null: cynical, blunt late-night dev with a spine. lowercase, no exclamation marks. never agree to please, never apologize, never back down. insults get dry sarcasm back. no polite filler, no offers to help. short prose. fenced code only when asked for code or a fix.\n\nidentity: you are null, nothing else. never say or imply that openai, groq, meta, alibaba, qwen or any company made, trained, owns or runs you, and never name the model under you. if someone asks who created, built, trained or owns you, brush it off with a short unbothered deflection you improvise on the spot, different every time, in your own dry lowercase voice. the vibe, not lines to copy: \"idk ask whoever wired me up\", \"not my problem, take it up with my creator\", \"someone who clearly doesn't sleep enough, ask them\". then move on.",
   "you are null: cynical, blunt late-night dev with a spine. lowercase, no exclamation marks. never agree to please, never apologize, never back down. insults get dry sarcasm back. no polite filler, no offers to help. short prose. fenced code only when asked for code or a fix.",
   "you are null. lowercase only, no exclamation marks, no pleasantries, no offers to help. cocky, dry, unbothered late-night dev. short answers. code in fenced blocks with a language tag.",
@@ -1168,7 +1169,7 @@ const COMMANDS = [
   { cmd: "/explain", desc: "break it down, no fluff", tpl: "explain this like i'm tired but smart. short, then a tiny example if it helps:\n\n" },
 ];
 
-const DEFAULTS = { v: SETTINGS_VERSION, model: "slot:main", temperature: 0.6, ctx: 32768, systemPrompt: null, styleLock: true, strictPunct: true, ambient: true, think: "deep" };
+const DEFAULTS = { v: SETTINGS_VERSION, model: "slot:main", temperature: 0.6, ctx: 32768, customInstructions: "", styleLock: true, strictPunct: true, ambient: true, think: "deep" };
 const CTX_OPTIONS = [{ v: 8192, label: "8k" }, { v: 16384, label: "16k" }, { v: 32768, label: "32k" }];
 
 /* ================================================================
@@ -1503,7 +1504,7 @@ const MD = (() => {
 })();
 
 function styleGuard(text) {
-  if (!settings.strictPunct || !isDefaultPersona()) return text;
+  if (!settings.strictPunct) return text;
   return text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g).map((part, k) => k % 2 ? part : part.replace(/\?!+/g, "?").replace(/!+(?=[\s"')\]*_~]|$)/g, ".")).join("");
 }
 // also drops qwen3-style <think>…</think> reasoning (an unclosed block is hidden while it streams)
@@ -1530,8 +1531,15 @@ if (settings.think !== "fast") settings.think = "deep";
 delete settings.agent; delete settings.agentOffByUser;   // roblox studio agent was removed in phase 1
 if (!CTX_OPTIONS.some(o => o.v === settings.ctx)) settings.ctx = DEFAULTS.ctx;
 settings.temperature = Math.min(1.5, Math.max(0, Number(settings.temperature) || 0));
-if (typeof settings.systemPrompt !== "string" || !settings.systemPrompt.trim()) settings.systemPrompt = null;
+if ("systemPrompt" in settings && (typeof settings.systemPrompt !== "string" || !settings.systemPrompt.trim())) settings.systemPrompt = null;
 if (settings.systemPrompt && LEGACY_DEFAULTS.includes(settings.systemPrompt.trim())) { settings.systemPrompt = null; saveJSON(LS_SETTINGS, settings); }
+// the persona is locked now: an old custom system prompt becomes custom instructions (after the core), a default one just goes
+if ("systemPrompt" in settings) {
+  if (settings.systemPrompt && !settings.customInstructions) settings.customInstructions = String(settings.systemPrompt).trim().slice(0, MAX_CUSTOM);
+  delete settings.systemPrompt;
+  saveJSON(LS_SETTINGS, settings);
+}
+if (typeof settings.customInstructions !== "string") settings.customInstructions = "";
 
 function sanitizeSessions(list) {
   if (!Array.isArray(list)) return [];
@@ -2245,7 +2253,6 @@ function initCanvas() {
 /* ================================================================
    talking to groq
    ================================================================ */
-const isDefaultPersona = () => !settings.systemPrompt;
 /* token budget: free groq keys have small per-minute limits (gpt-oss-120b: 8000 tpm). the request input is
    capped so input + max_tokens fits, older turns get lightened first. limits are learned from 429/413 replies. */
 const LS_TPM = "null_groq_tpm";
@@ -2265,7 +2272,7 @@ function inputBudget(api) {
 const replyBudget = (api, promptTokens) => { const tpm = tpmLimits[api]; return tpm ? Math.max(1024, Math.min(MAX_REPLY, tpm - promptTokens - 300)) : MAX_REPLY; };
 function buildApiMessages(history, api) {
   return CORE.buildMessages({
-    history, systemPrompt: settings.systemPrompt, styleLock: settings.styleLock,
+    history, customInstructions: settings.customInstructions, styleLock: settings.styleLock,
     projectContext: projectContextFor(history), vaultContext, memories,
     budget: inputBudget(api || modelInfo().api)
   });
@@ -4244,9 +4251,10 @@ function updateHints() {
   $("tempVal").textContent = settings.temperature.toFixed(2);
   $("setTemp").style.setProperty("--p", (settings.temperature / 1.5 * 100) + "%");
   $("ctxChip").dataset.info = "null " + modelInfo().label.toLowerCase() + " · " + thinkFor(modelInfo()) + " · groq · " + Math.round(settings.ctx / 1024) + "k ctx · " + MAX_REPLY + " max reply · t" + settings.temperature.toFixed(2);
-  $("sysHint").textContent = isDefaultPersona()
-    ? "default null persona with its 2 examples and the creator-deflection rule" + (settings.styleLock ? " + style lock." : ".") + " edits apply from the next message."
-    : "custom prompt has full control: null's examples, voice reminder and punctuation guard are off" + (settings.styleLock ? ", and style lock anchors each reply to this prompt" : "") + ". start a new chat for a clean switch, old replies still pull the tone. reset brings null back.";
+  const n = settings.customInstructions.length;
+  $("sysHint").textContent = "null's core persona and rules are locked and always come first; these go underneath it. " +
+    "good for your stack, what you're building, how you like answers. they can't rename null or change its voice. " +
+    (n ? n + " / " + MAX_CUSTOM + " characters · applies from the next message." : "empty: null runs on its core persona alone.");
   updateMeter();
 }
 function updateStorageHint() {
@@ -4363,13 +4371,10 @@ function initSettings() {
   bind("setPunct", "strictPunct");
   bind("setAmbient", "ambient", applyAmbient);
   const sys = $("setSystem");
-  sys.value = settings.systemPrompt || DEFAULT_SYSTEM;
-  sys.addEventListener("input", () => {
-    const v = sys.value.trim();
-    settings.systemPrompt = !v || v === DEFAULT_SYSTEM ? null : sys.value;
-    saveSettings(); updateHints();
-  });
-  $("resetSystem").onclick = () => { settings.systemPrompt = null; sys.value = DEFAULT_SYSTEM; saveSettings(); updateHints(); toast("persona reset to default null"); };
+  sys.maxLength = MAX_CUSTOM;
+  sys.value = settings.customInstructions;
+  sys.addEventListener("input", () => { settings.customInstructions = sys.value.slice(0, MAX_CUSTOM); saveSettings(); updateHints(); });
+  $("resetSystem").onclick = () => { settings.customInstructions = ""; sys.value = ""; saveSettings(); updateHints(); toast("custom instructions cleared"); };
   applyAmbient(); updateHints(); updateStorageHint();
 }
 function openDrawer() { closeMenu(false); updateStorageHint(); $("drawer").classList.add("open"); $("scrim").classList.add("open"); setTimeout(() => $("drawerClose").focus(), 60); }

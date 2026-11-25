@@ -67,7 +67,7 @@ const SCENARIOS = [
 function prompt(project, sc) {
   const st = project.state;
   const projectContext = C.projectBlock({ mode: sc.mode, digest: S.digest(st, { maxTokens: 900 }), version: st.version, stage: st.meta.stage, feedback: "" });
-  return C.buildMessages({ history: [{ role: "user", content: sc.user }], systemPrompt: null, styleLock: true, projectContext, memories: [], budget: 6000 }).messages;
+  return C.buildMessages({ history: [{ role: "user", content: sc.user }], customInstructions: "", styleLock: true, projectContext, memories: [], budget: 6000 }).messages;
 }
 async function ask(messages) {
   const token = fs.readFileSync(arg("token-file", path.join(__dirname, "bridge_token.txt")), "utf8").trim();

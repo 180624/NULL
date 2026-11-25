@@ -510,7 +510,8 @@ function serveStatic(res, p) {
   });
 }
 
-/* ---------- the page's settings on disk (desktop app): model, think mode, persona, ui. no keys in here ---------- */
+/* ---------- the page's settings on disk (desktop app): model, think mode, custom instructions, ui. no keys in here.
+   the core persona is never in here: it lives in null_core.js and the page always puts it first ---------- */
 const SETTINGS_KEYS = ["settings", "ui", "canvas"];
 function readSettings() { const v = readJson(SETTINGS_FILE, null); return v && typeof v === "object" ? v : null; }
 function saveSettings(b) {

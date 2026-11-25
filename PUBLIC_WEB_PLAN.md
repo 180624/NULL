@@ -1,0 +1,150 @@
+# NULL — Public Web Edition plan
+
+**Status:** plan only, nothing built yet (2026-11-25).
+
+**Ground rule:** the local `NULL.exe` setup stays exactly as it is. The web edition is a second build target (`web/`) made from the same engine files. It never reads `E:\NULL\data\` or `.env`, and never changes them.
+
+---
+
+## 1. What the codebase gives us
+
+| Piece | Today (local) | Web edition |
+|---|---|---|
+| `null_state.js` | Project engine: validator, approval, undo, health, exports. Pure UMD, no I/O | **Reused as is**, in the browser and on the server. The server re-validates every save, as `null_helper.js` does today |
+| `null_core.js` | `CORE_SYSTEM_PROMPT`, mode prompts, tag parsing, `buildMessages` | Parsing and tag stripping ship to the browser. **The prompt text ships only to the server** (§4) |
+| `null_store.js` | `StorageAdapter`: helper disk + IndexedDB cache | Gets a third backend, `api`: `/api/projects` with the Supabase session. The interface stays the same |
+| `NULL.html` | One-file UI: 4,498 lines, 143 provider mentions, 126 vault mentions | Same file, built with `TARGET = "web"`. Local-only blocks are stripped (§3) |
+| `null_helper.js` | Serves the page, keys in `.env`, AI proxy, chats/projects on disk, vault | **Not shipped.** Its jobs move to serverless routes plus Supabase |
+| `desktop/`, `Launch_NULL.vbs`, `dist/` | The Electron app | Not shipped, not touched |
+
+---
+
+## 2. What never leaves this PC
+
+The build copies an **allow-list** into `web/dist/`, not "everything minus a block-list". So a file nobody thought of can't leak.
+
+- **Ships:** the built `index.html`, `null_state.js`, a trimmed `null_core.client.js`, `null_store.js`, `icons/`, `null.webmanifest`, `sample_project.json`, `terms.html`, `privacy.html`. That's all.
+- **Never ships:**
+  - `data/`, `archive_roblox/`, `.env`, `shortcut-backup/`
+  - `bridge_token.*`, `bridge_config.json`, `null_helper.*`
+  - `Modelfile*`, `blobs/`, `*.bak.*`, `*.lnk`
+  - `node_modules/`, `dist/`, `desktop/`, `tests/`
+- **A build test fails the deploy** if `web/dist/` contains:
+  - any key pattern (`gsk_`, `AIza`, `csk-`, `sk-or-`)
+  - the text of `CORE_SYSTEM_PROMPT`
+  - any provider or model name (`groq`, `gemini`, `cerebras`, `openrouter`, `qwen`, `llama`, `gpt-oss`, `kimi`)
+  - any `E:\` path
+
+---
+
+## 3. The web UI: same NULL, fewer controls
+
+`web/build.js` reads `NULL.html` and removes code fenced with `/* @local-only:start */ … /* @local-only:end */`. It also sets `window.NULL_TARGET = "web"`. Fencing the existing code is a one-time, mechanical change, and the local app keeps every line of it.
+
+| Removed in the web build | Replaced with |
+|---|---|
+| Groq key field, backup providers (Gemini, Cerebras, custom), model switcher, model badge (`27B · deep`), Groq rate-limit usage card | A **Compute Bar** ring and card (§5). The think toggle stays as plain **deep / fast** |
+| Obsidian vault toggle, vault export, vault actions | Nothing: Markdown downloads stay |
+| Helper status, `E:\NULL\data` paths, the one-time migration, the Roblox archive step | Nothing |
+| The streaming code for each provider | One `streamApi()` that calls `/api/chat` |
+
+**Kept:**
+- projects, threads, the four modes and six stages
+- proposal cards, health, conflicts, history and restore
+- exports, memory suggestions
+- **Custom Instructions:** the same box and rules as local, saved to the user's profile
+
+---
+
+## 4. Backend: the prompt and the key stay on the server
+
+**Hosting:**
+- **Recommended: Cloudflare Pages + Pages Functions.** The free tier needs no card. Streaming works, and the time spent waiting on the AI doesn't count against the CPU limit.
+- **Vercel works too,** but its free Hobby plan is for non-commercial use only. Keep that in mind if NULL ever earns money.
+
+**Data: Supabase free tier** (Auth + Postgres with row-level security). A free project pauses after a week without activity: fine for a launch, worth knowing.
+
+**`POST /api/chat`** — the only route that talks to a model.
+1. **Check the user:** verify the Supabase session; no session gets 401.
+2. **Build the prompt on the server, in a fixed order:**
+   1. `CORE_SYSTEM_PROMPT` (server-only copy of `null_core.js`)
+   2. the user's Custom Instructions from their profile, fenced with `customInstructionsBlock` (capped at 2,000 characters)
+   3. the mode rules and project digest
+   4. memory
+
+   The same order as local today; nothing the client sends can come before the core.
+3. **Limit what the client sends:** last N messages, 24k characters of history, one digest, max 8k tokens. Images off at launch.
+4. **Ask the compute bar (§5)** which tier this request gets: full model, or the lightweight fallback.
+5. **Call the provider** with the one hosted key from the Function's encrypted environment.
+6. **Stream back only the text.** No provider headers, no model IDs. The response carries `compute: { pct, resetsAt, tier }`.
+7. **Record the real token usage afterwards.**
+
+**`/api/projects`, `/api/threads`, `/api/profile`:**
+- CRUD on Supabase. Every project save runs `null_state.validateState` and the same `baseVersion`/409 guard as the helper.
+- Row-level security, `owner = auth.uid()`, on every table, so one user can never read another's rows, even through a bug in our own route.
+
+**Tables:**
+- `profiles`: id, display name, custom instructions, `age_confirmed_at`
+- `projects`: id, owner, `state` jsonb, version, updated_at
+- `project_versions`, `patch_log`
+- `threads`: id, owner, project_id, title, `messages` jsonb, updated_at
+- `memories`
+- `compute_events` (§5)
+
+---
+
+## 5. Compute Bar: a rolling 3-hour token budget, not a message count
+
+- **Every call costs weighted tokens:** `weight = prompt_tokens × 1 + completion_tokens × 3`, times a tier factor (full model 1.0, lightweight 0.2). Long replies cost more than long questions, and a cheap model costs little.
+- **One budget per user, per rolling 3 hours.** The starting value is a tunable env var, e.g. 120k weighted tokens.
+  - `used% = sum(weight over the last 3 h) ÷ budget`.
+  - **"resets in …"** = when the oldest event that keeps usage over the line drops out of the window.
+- **The UI:** a ring next to send, plus a card: **`X% used · resets in 1h 12m`**. Bars go white, then blue from 60%, then red above 85%, like the local usage card. No provider or model names anywhere.
+- **At 100%,** replies continue on the **lightweight model** (the card says "running on the light model until it frees up"). Two safety caps sit above that, to protect the key:
+  - a per-user daily ceiling on the light tier
+  - a **global daily spend cap** across all users. Past it, new chats pause with a clear message instead of a surprise bill.
+- **Storage:**
+  - `compute_events(user_id, at, weight, tier)`, indexed on `(user_id, at)`
+  - a Postgres function `reserve_compute(user, estimate)`. It picks the tier atomically, so parallel requests can't both slip under the line.
+  - The estimate is corrected with real usage after the stream ends.
+- **A real constraint:** one hosted key means every user shares that key's own provider limits. Free tiers cap requests per day and tokens per minute **per key**. A public launch needs a paid tier, or a budget small enough that `users × budget` fits the key's limits. The spend cap above is the safety net either way.
+
+---
+
+## 6. Sign up / sign in (13+) and first run
+
+**The gate** is one monochrome screen in NULL's style: `NULL` wordmark, email and password (Supabase Auth), "sign in / create account".
+- Creating an account requires a **date of birth or an explicit "I'm 13 or older"** confirmation. Under 13 is refused, and nothing is stored for that attempt.
+- Links to `terms.html` and `privacy.html`. These are needed before launch: what's stored, the AI provider as a processor, how to delete an account.
+- Email confirmation is on. Sign-ups are rate-limited per IP.
+
+**"Load Sample Project":**
+- **The sample:** `sample_project.json`, a finished, valid project (e.g. "Tutor marketplace" at stage 03). It has a confirmed decision, an open conflict, a blocking question, a milestone with tasks, and a short kickoff thread.
+- **How it's made:** generated by a script through `null_state.approveBatch`, so it's valid by construction. A test checks it with `validateState`.
+- **One click** copies it into the user's account under a new ID and opens it, so a newcomer sees cards, health, history and exports straight away. It's also offered on every empty project list.
+
+---
+
+## 7. Build order (each step is testable on its own)
+
+| Step | Work | Done when |
+|---|---|---|
+| **W1** | Fence local-only code in `NULL.html`; `web/build.js` with the allow-list; build test for leaks | `web/dist/` builds; the leak test passes; the local app is unchanged (all local tests pass) |
+| **W2** | `/api/chat` with server-side prompt assembly, streaming, a mock provider for tests | A test proves the client can't place text before the core; no provider or model names reach the client |
+| **W3** | Compute Bar: `compute_events`, `reserve_compute`, fallback tier, spend cap, the ring and card | Window math tested (rolling expiry, resets-in, 100% falls back, global cap pauses) |
+| **W4** | Supabase Auth, 13+ gate, tables + RLS, `null_store` `api` backend, profile with Custom Instructions | Two test users can't see each other's data; saves keep the 409 guard |
+| **W5** | `sample_project.json` + onboarding button; terms and privacy pages | A new account reaches a populated project in one click |
+| **W6** | Deploy to Cloudflare Pages + Supabase; secrets in the dashboard, never in git; abuse limits; error pages | A public URL works from a clean browser; the leak test runs on the deployed files |
+
+---
+
+## 8. Decisions that are yours
+
+1. **Host:** Cloudflare Pages (recommended) or Vercel.
+2. **Models:**
+   - the full model and the lightweight fallback
+   - the budget per 3 hours and the global daily cap
+   - free provider tier at launch, or paid
+3. **Sign-in:** email + password only, or also Google/GitHub sign-in through Supabase.
+4. **Age gate:** date of birth or a checkbox for 13+. Date of birth is stricter but means storing one more personal detail.
+5. **Name and domain** for the public site. Whether the Obsidian export becomes a ".zip of Markdown" download on the web.
