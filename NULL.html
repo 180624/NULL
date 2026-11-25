@@ -4312,18 +4312,32 @@ function renderUsage() {
 }
 /* @local-only:end */
 /* @web-only:start
-// web: the Compute Bar (rolling 3 hours, step W3). until accounts exist the card says so
-let compute = null;   // { pct, resetsAt, tier } from the server's replies
+// web: the Compute Bar. a rolling 3-hour budget per account, kept by the server (/api/compute and every reply)
+let compute = null;   // { pct, resetsAt, fullAt, tier, plan, beta, betaEnds, light, deepLocked }
 function noteCompute(c) { if (c && typeof c.pct === "number") { compute = c; renderUsage(); } }
+const fmtIn = t => { const m = Math.max(1, Math.round((t - Date.now()) / 60000)); return m < 60 ? m + "m" : Math.floor(m / 60) + "h" + (m % 60 ? " " + (m % 60) + "m" : ""); };
+const planName = p => p === "deep" ? "NULL Deep" : "NULL Core";
+function computeSub(c) {
+  if (c.fullAt) return (c.plan === "deep" && !c.light ? "Back on NULL Deep" : "Back to full speed") + " in " + fmtIn(c.fullAt) + " \u00b7 " + fmtClock(c.fullAt);
+  if (c.resetsAt) return "Resets in " + fmtIn(c.resetsAt);
+  return "Plenty left";
+}
 function fillUsageCard(box) {
   if (!box) return;
   box.innerHTML = "";
   const head = document.createElement("div");
   head.className = "uc-title";
   head.innerHTML = "<span>COMPUTE</span><span></span>";
-  head.lastChild.textContent = modelInfo().name.toLowerCase();
+  head.lastChild.textContent = compute ? planName(compute.plan).toLowerCase() + (compute.beta ? " \u00b7 launch beta" : "") : modelInfo().name.toLowerCase();
   box.appendChild(head);
-  box.appendChild(usageRow("3-hour compute", compute ? (compute.resetsAt ? "Resets " + fmtClock(compute.resetsAt) : "Plenty left") : "Shows once you're signed in", compute ? compute.pct : null));
+  box.appendChild(usageRow("3-hour limit", compute ? computeSub(compute) : "Shows once you're signed in", compute ? Math.min(100, compute.pct) : null,
+    compute ? Math.round(compute.used).toLocaleString() + " of " + Math.round(compute.budget).toLocaleString() + " compute used in the last 3 hours" : ""));
+  const notes = [];
+  if (compute && compute.light) notes.push("running on the light model until it frees up.");
+  else if (compute && compute.plan === "deep" && compute.tier === "core" && compute.wanted === "deep") notes.push("NULL Deep is resting: this turn runs on NULL Core until it frees up.");
+  if (compute && compute.deepLocked) notes.push("NULL Deep is part of NULL Pro \u00b7 $5/mo. until then your turns run on NULL Core.");
+  if (compute && compute.beta && compute.betaEnds) notes.push("NULL Deep is free for everyone during the launch beta \u00b7 ends " + new Date(compute.betaEnds).toLocaleDateString(undefined, { month: "short", day: "numeric" }).toLowerCase() + ".");
+  for (const n of notes) { const d = document.createElement("div"); d.className = "uc-note"; d.textContent = n; box.appendChild(d); }
 }
 function renderUsage() {
   if (!$("usageRing")) return;
@@ -4331,10 +4345,19 @@ function renderUsage() {
   $("usageArc").style.strokeDashoffset = String(47.12 * (1 - Math.min(100, pct) / 100));
   $("usageRing").classList.toggle("mid", pct >= 60 && pct <= 85);
   $("usageRing").classList.toggle("hot", pct > 85);
-  $("usageRing").title = "compute \u00b7 " + (compute ? fmtPct(pct) + " of your 3-hour budget" : "shows once you're signed in");
+  $("usageRing").title = "compute \u00b7 " + (compute ? fmtPct(Math.min(100, pct)) + " used \u00b7 " + computeSub(compute).toLowerCase() : "shows once you're signed in");
   if ($("usagePop").classList.contains("open")) fillUsageCard($("usageCard"));
   if ($("pmenu").classList.contains("open")) fillUsageCard($("pmUsage"));
 }
+// the bar at load, after switching tier, and once a minute (a rolling window frees up on its own)
+async function refreshCompute() {
+  try {
+    const r = await fetch("/api/compute?tier=" + (modelInfo().sub === "deep" ? "deep" : "core"), { cache: "no-store" });
+    if (r.ok) noteCompute((await r.json()).compute);
+  } catch (e) {}   // offline: keep the last state
+}
+setInterval(() => { if (!document.hidden) refreshCompute(); }, 60000);
+setTimeout(refreshCompute, 0);
 @web-only:end */
 // hover opens it, a click pins it open, a click elsewhere closes it
 let usagePinned = false, usageHideT = 0;
@@ -4464,6 +4487,7 @@ function setModel(v) {
   settings.model = v; saveSettings();
   renderModelSwitch(); updateHints(); renderStatus();
   toast("switched to " + modelInfo().name, "chip");
+  refreshCompute();
   return true;
 }
 function setThink() {}

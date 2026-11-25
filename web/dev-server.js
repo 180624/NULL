@@ -11,22 +11,35 @@
 //    MODEL_CORE=...                model for NULL Core
 //    MODEL_DEEP=...                model for NULL Deep (optional, falls back to core)
 //    DEV_ALLOW_ANON=1              until sign-in exists (W4), lets this dev server chat without an account
+//    DEV_PLAN=core|deep            the dev user's plan (default core; BETA_START makes everyone deep for 14 days)
+//    MODEL_LIGHT=...               the light model used past 100% of the compute bar (optional, falls back to core)
+//    COMPUTE_BUDGET, LIGHT_DAILY_CAP, GLOBAL_DAILY_CAP, BETA_START ...   see web/server/compute.js
+//  compute is kept in memory here: it resets when the dev server restarts
 // ================================================================
 "use strict";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const { Readable } = require("stream");
-const { handleChat } = require("./server/chat.js");
+const { handleChat, handleCompute } = require("./server/chat.js");
+const { createCompute, memoryStore } = require("./server/compute.js");
 
 const PORT = Number(process.argv[2]) || Number(process.env.WEB_DEV_PORT) || 8790;
 const HOST = "127.0.0.1";
 const DIST = path.join(__dirname, "dist");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".png": "image/png", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json" };
 
+const compute = createCompute(process.env, memoryStore());
 const deps = {
-  authenticate: async () => process.env.DEV_ALLOW_ANON === "1" ? { id: "dev" } : null,
-  recordUsage: async (user, tier, usage) => console.log("usage", user.id, tier, usage.prompt_tokens + "+" + usage.completion_tokens)
+  authenticate: async () => process.env.DEV_ALLOW_ANON === "1" ? { id: "dev", plan: process.env.DEV_PLAN === "deep" ? "deep" : "core" } : null,
+  compute: {
+    status: compute.status, reserve: compute.reserve,
+    record: async (user, tier, usage, reservation) => {
+      const view = await compute.record(user, tier, usage, reservation);
+      if (usage) console.log("usage", user.id, tier, usage.prompt_tokens + "+" + usage.completion_tokens, "· compute " + view.pct + "%");
+      return view;
+    }
+  }
 };
 
 function serveFile(res, urlPath) {
@@ -46,7 +59,7 @@ async function serveApi(req, res) {
   const request = new Request("http://" + HOST + ":" + PORT + req.url, {
     method: req.method, headers: req.headers, signal: ctl.signal,
     body: req.method === "GET" || req.method === "HEAD" ? undefined : Readable.toWeb(req), duplex: "half" });
-  const response = await handleChat(request, process.env, deps);
+  const response = await (new URL(req.url, "http://x").pathname === "/api/compute" ? handleCompute : handleChat)(request, process.env, deps);
   const headers = {};
   response.headers.forEach((v, k) => { headers[k] = v; });
   res.writeHead(response.status, headers);
@@ -59,7 +72,7 @@ const server = http.createServer((req, res) => {
   const host = String(req.headers.host || "").toLowerCase();
   if (host !== HOST + ":" + PORT && host !== "localhost:" + PORT) { res.writeHead(421); return res.end(); }
   const url = new URL(req.url, "http://" + HOST);
-  if (url.pathname === "/api/chat") return serveApi(req, res).catch(e => { if (!res.headersSent) res.writeHead(500); res.end(); });
+  if (url.pathname === "/api/chat" || url.pathname === "/api/compute") return serveApi(req, res).catch(e => { if (!res.headersSent) res.writeHead(500); res.end(); });
   if (req.method !== "GET") { res.writeHead(405); return res.end(); }
   serveFile(res, url.pathname);
 });

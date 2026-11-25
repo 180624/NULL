@@ -1,6 +1,6 @@
 # NULL — Public Web Edition plan
 
-**Status:** W1 and W2 built 2026-11-25 (the web build, leak test, and `/api/chat`); W3 onward planned.
+**Status:** W1–W3 built 2026-11-25 (web build and leak test, `/api/chat`, Compute Bar); W4 onward planned.
 
 **Ground rule:** the local `NULL.exe` setup stays exactly as it is. The web edition is a second build target (`web/`) made from the same engine files. It never reads `E:\NULL\data\` or `.env`, and never changes them.
 
@@ -79,6 +79,51 @@
   - a project batch became a proposal card and was approved as v2
   - a NULL Deep turn ran on the deep model
   - usage was recorded per tier
+
+## W3 as built
+
+- **`web/server/compute.js`:** the rules, as pure functions over a list of events, with a fake clock in the tests. Every number can be changed in env:
+
+  | Setting | Default | Meaning |
+  |---|---|---|
+  | `COMPUTE_BUDGET` | 120000 | Weighted tokens per 3 hours, NULL Core |
+  | `COMPUTE_WINDOW_HOURS` | 3 | The rolling window |
+  | `DEEP_MULTIPLIER` | 5 | NULL Deep's budget |
+  | `LIGHT_FACTOR` | 0.2 | Weight of a light-model turn |
+  | `LIGHT_DAILY_CAP` | 200000 | Per user, rolling 24 h, light model only |
+  | `GLOBAL_DAILY_CAP` | 20000000 | All users, rolling 24 h |
+  | `BETA_START`, `BETA_DAYS` | unset, 14 | The launch beta |
+  | `MODEL_LIGHT` | falls back to `MODEL_CORE` | The model used past 100% |
+
+- **The rules:**
+  - Weight = prompt tokens + 3 × reply tokens, × 0.2 on the light model.
+  - The 3-hour window counts full-model turns. Light-model turns count only against the light daily ceiling, so a user always climbs back.
+  - **Effective plan:** NULL Deep during the beta, or while `plan_until` is in the future; otherwise NULL Core.
+  - A Core user who picks Deep runs on Core, and the card says why.
+  - **At 100%:** Core moves to light. Deep moves to the Core model, then to light after one more base budget.
+  - **Global cap reached:** 503, "paused for today". **Light ceiling reached:** 429, with the card's state. In both cases the model is never called.
+- **Reserve, then settle:**
+  - Before the model call, an estimate is reserved: prompt tokens + 700 × 3.
+  - The store adds a reservation only if the window is still under the line. When a parallel request got there first, the server re-reads the window and the turn drops a tier.
+  - After the reply, the real usage replaces the estimate. A stopped reply keeps its estimate.
+- **Storage:** `memoryStore()` for the dev server and tests. `web/server/compute.sql` holds the Postgres version for Supabase: table `compute_events`, read-own-rows RLS, and `compute_add()` taking a per-user advisory lock with the same "only if under the limit" rule. **It isn't run yet: W4 applies and tests it on Supabase.**
+- **The stream:** `/api/chat` opens with the compute state and closes with the updated one. The page learns the tier (core, deep or light), never the model.
+- **`GET /api/compute?tier=`** shows the bar before the first message.
+- **The page:**
+  - **The ring** fills white, blue from 60%, red above 85%.
+  - **The card** reads: COMPUTE · null core/deep (· launch beta), "3-hour limit", X% used (shown capped at 100%), "Resets in 1h 12m", or "Back to full speed / Back on NULL Deep in … · time".
+  - **Notes** for the light model, a resting NULL Deep, the Pro-only Deep, and the beta end date.
+  - **Refresh:** at load, after switching tier, and every minute.
+- **Tests (`tests/compute.test.js`, 14):**
+  - weights; rolling expiry with resets-in and back-at times
+  - Deep's 5×, then Core, then light; a Core user asking for Deep
+  - the beta window and a lapsed paid plan
+  - both caps
+  - estimate-then-settle and stopped turns
+  - two parallel requests racing for the last of the budget (one full, one light)
+  - the stream opening and closing with compute state; the light model past 100%, with no model name in the stream
+  - the 429 path; `/api/compute`
+- **Checked in a browser** through the dev server with a tiny budget: 0% → 46% → 92%, then the light model, with the card showing 100% and "Back to full speed in 2h 59m". After a reload, the card loaded its state from `/api/compute`.
 
 ## 1. What the codebase gives us
 
@@ -237,7 +282,7 @@ These two names are all the UI ever shows. The model behind each tier is chosen 
 |---|---|---|
 | **W1** ✅ | Fence local-only code in `NULL.html`; `web/build.js` with the allow-list; build test for leaks | `web/dist/` builds; the leak test passes; the local app is unchanged (all local tests pass) |
 | **W2** ✅ | `/api/chat` with server-side prompt assembly, streaming, a mock provider for tests | A test proves the client can't place text before the core; no provider or model names reach the client |
-| **W3** | Compute Bar: `compute_events`, `reserve_compute`, fallback tier, spend cap, the ring and card | Window math tested (rolling expiry, resets-in, 100% falls back, global cap pauses) |
+| **W3** ✅ | Compute Bar: `compute_events`, `reserve_compute`, fallback tier, spend cap, the ring and card | Window math tested (rolling expiry, resets-in, 100% falls back, global cap pauses) |
 | **W4** | Supabase Auth, 13+ gate, tables + RLS, `null_store` `api` backend, profile with Custom Instructions | Two test users can't see each other's data; saves keep the 409 guard |
 | **W5** | `sample_project.json` + onboarding button; terms and privacy pages | A new account reaches a populated project in one click |
 | **W6** | Deploy to Cloudflare Pages + Supabase; secrets in the dashboard, never in git; abuse limits; error pages; the NULL Core / NULL Deep tiers with the 14-day Launch Beta (§5b) | A public URL works from a clean browser; the leak test runs on the deployed files; the beta window and the tier budgets are tested |

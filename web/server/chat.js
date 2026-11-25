@@ -10,7 +10,7 @@
 //    lands after the core, through the same null_core.js buildMessages the local app uses
 //  - the one hosted key and the model ids live in env. the reply is rebuilt field by field: text,
 //    finish reason and token counts go back; model ids, provider headers and provider errors never do
-//  - sign-in (W4) and the compute bar (W3) plug in through deps.authenticate / deps.reserve / deps.recordUsage
+//  - sign-in (W4) plugs in through deps.authenticate; the compute bar (W3, ./compute.js) through deps.compute
 // ================================================================
 "use strict";
 const CORE = require("../../null_core.js");
@@ -79,11 +79,12 @@ function buildPrompt(turn) {
 // which model answers. env only: MODEL_CORE, MODEL_DEEP (falls back to core). deps.reserve (W3) may move a turn down a tier
 function modelFor(tier, env) {
   if (tier === "deep" && env.MODEL_DEEP) return { model: env.MODEL_DEEP, slot: "max" };
+  if (tier === "light" && env.MODEL_LIGHT) return { model: env.MODEL_LIGHT, slot: "flash" };
   return { model: env.MODEL_CORE, slot: "main" };
 }
 
 // upstream SSE -> our SSE: only content, reasoning (counted by the page, never shown), finish reason and usage
-function cleanStream(upstream, onDone) {
+function cleanStream(upstream, onDone, first) {
   const enc = new TextEncoder(), dec = new TextDecoder();
   let buf = "", usage = null;
   const emit = (ctl, obj) => ctl.enqueue(enc.encode("data: " + JSON.stringify(obj) + "\n\n"));
@@ -110,15 +111,18 @@ function cleanStream(upstream, onDone) {
     if (delta.content || delta.reasoning || out.choices[0].finish_reason || out.usage) emit(ctl, out);
   };
   return upstream.pipeThrough(new TransformStream({
+    start(ctl) { if (first) emit(ctl, first); },
     transform(chunk, ctl) {
       buf += dec.decode(chunk, { stream: true });
       let nl;
       while ((nl = buf.indexOf("\n")) >= 0) { handle(ctl, buf.slice(0, nl)); buf = buf.slice(nl + 1); }
     },
-    flush(ctl) {
+    async flush(ctl) {
       handle(ctl, buf + dec.decode());
+      if (onDone) {
+        try { const last = await onDone(usage); if (last) emit(ctl, last); } catch (e) { /* usage bookkeeping never breaks a reply */ }
+      }
       ctl.enqueue(enc.encode("data: [DONE]\n\n"));
-      if (onDone) onDone(usage);
     }
   }));
 }
@@ -126,7 +130,7 @@ function cleanStream(upstream, onDone) {
 /* deps: { fetch, authenticate(request, env) -> user | null, reserve(user, tier, turn) -> { tier } | { error, status },
            recordUsage(user, tier, usage) }. defaults: no sign-in = 401, no compute limits yet. */
 async function handleChat(request, env, deps) {
-  deps = Object.assign({ fetch: (...a) => fetch(...a), authenticate: async () => null, reserve: async (u, tier) => ({ tier }), recordUsage: async () => {} }, deps);
+  deps = withCompute(Object.assign({ fetch: (...a) => fetch(...a), authenticate: async () => null, reserve: async (u, tier) => ({ tier }), recordUsage: async () => {} }, deps));
   env = env || {};
   if (request.method !== "POST") return fail(405, "use POST");
   const user = await deps.authenticate(request, env);
@@ -142,10 +146,11 @@ async function handleChat(request, env, deps) {
   const turn = readTurn(body);
   if (turn.error) return fail(400, turn.error);
 
-  const plan = await deps.reserve(user, turn.tier, turn);
+  const messages = buildPrompt(turn);
+  const promptTokens = messages.reduce((a, m) => a + CORE.estTokens(m.content) + 4, 0);
+  const plan = await deps.reserve(user, turn.tier, turn, promptTokens);
   if (plan.error) return fail(plan.status || 429, plan.error, plan.compute ? { compute: plan.compute } : null);
   const { model, slot } = modelFor(plan.tier, env);
-  const messages = buildPrompt(turn);
   const upstreamBody = Object.assign({ model, messages, stream: true, temperature: turn.temperature, max_tokens: LIMITS.maxReply },
     CORE.reasoningParams(model, slot, "deep"));
 
@@ -164,8 +169,32 @@ async function handleChat(request, env, deps) {
     if (res.status === 429) return fail(503, "null is busy right now. try again in a minute.", { retryAfter: 30 });
     return fail(502, "null's brain had a problem with that one. try again.");
   }
-  const stream = cleanStream(res.body, usage => { if (usage) deps.recordUsage(user, plan.tier, usage); });
+  const stream = cleanStream(res.body, async usage => {
+    const view = await deps.recordUsage(user, plan.tier, usage, plan.reservation);
+    return view && typeof view === "object" ? { compute: view } : null;
+  }, plan.compute ? { compute: plan.compute } : null);
   return new Response(stream, { status: 200, headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
 }
 
-module.exports = { handleChat, readTurn, buildPrompt, modelFor, cleanStream, LIMITS };
+// deps.compute (from ./compute.js createCompute) supplies reserve and recordUsage
+function withCompute(deps) {
+  if (!deps.compute) return deps;
+  return Object.assign({}, deps, {
+    reserve: (user, tier, turn, promptTokens) => deps.compute.reserve(user, tier, promptTokens),
+    recordUsage: (user, tier, usage, reservation) => deps.compute.record(user, tier, usage, reservation)
+  });
+}
+
+// GET /api/compute?tier=core|deep: the bar before the first message of a session
+async function handleCompute(request, env, deps) {
+  deps = Object.assign({ authenticate: async () => null }, deps);
+  if (request.method !== "GET") return fail(405, "use GET");
+  const user = await deps.authenticate(request, env || {});
+  if (!user) return fail(401, "sign in first");
+  if (!deps.compute) return fail(503, "null's server isn't set up yet");
+  const tier = new URL(request.url).searchParams.get("tier") === "deep" ? "deep" : "core";
+  return new Response(JSON.stringify({ ok: true, compute: await deps.compute.status(user, tier) }), {
+    status: 200, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
+module.exports = { handleChat, handleCompute, readTurn, buildPrompt, modelFor, cleanStream, LIMITS };
