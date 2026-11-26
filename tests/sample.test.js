@@ -70,3 +70,17 @@ describe("web build: onboarding files", () => {
     assert.doesNotMatch(live, /sample_project\.json/);
   });
 });
+
+describe("proposal cards: Yes / No quick replies (web only)", () => {
+  test("ship in the web page", () => {
+    const page = fs.readFileSync(path.join(OUT, "index.html"), "utf8");
+    assert.match(page, /renderPatch = function \(m, i\)/);
+    assert.match(page, /function quickAnswer\(/);
+    assert.match(page, /\.qa-btn\.picked/);
+  });
+  test("never reach the desktop page (they sit in web-only fences)", () => {
+    const local = fs.readFileSync(path.join(__dirname, "..", "NULL.html"), "utf8");
+    const live = local.replace(/<!-- @web-only:start\n[\s\S]*?\n[ \t]*@web-only:end -->\n/g, "").replace(/\/\* @web-only:start\n[\s\S]*?\n[ \t]*@web-only:end \*\/\n/g, "");
+    assert.doesNotMatch(live, /quickAnswer|qa-btn/);
+  });
+});

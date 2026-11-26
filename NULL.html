@@ -824,6 +824,12 @@ main { container-type: inline-size; container-name: main; }
 .sample-btn[hidden] { display: none; }
 .sample-note { margin-top: 8px; font-size: 11.5px; color: #4d4d4d; animation: fadeUp .7s .25s var(--ease) both; }
 .sample-note[hidden] { display: none; }
+.qa-sep { width: 1px; height: 18px; background: #262626; margin: 0 4px; }
+.qa-btn.picked { background: #fff; color: #000; border-color: #fff; }
+.qa-btn:disabled:not(.picked) { opacity: .35; }
+.patch-qa { padding: 2px 14px 4px; display: flex; flex-direction: column; gap: 6px; }
+.qa-row { display: flex; align-items: center; gap: 6px; }
+.qa-q { flex: 1; min-width: 0; font-size: 12.5px; color: #9a9a9a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gate-tag { text-align: center; font-family: var(--mono); font-size: 10.5px; letter-spacing: .14em; color: #555; margin-top: -6px; }
 .gate-tabs { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #1e1e1e; border-radius: 10px; padding: 3px; background: #080808; }
 .gate-tabs button { padding: 7px; border-radius: 7px; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; color: #777; }
@@ -5047,6 +5053,56 @@ function updateSampleBtn() {
 }
 const baseRenderProject = renderProject;
 renderProject = function () { baseRenderProject(); updateSampleBtn(); };
+// proposal cards with a "+ Question": one-click Yes / No replies. one question: the buttons sit beside Save and Ignore and
+// send "yes" / "no". several: a row per question, and the reply names it. the card stays pending, so Save and Ignore work.
+const baseRenderPatch = renderPatch;
+renderPatch = function (m, i) {
+  const box = baseRenderPatch(m, i);
+  const p = m.patch;
+  if (!p || p.status !== "pending" || !p.batch || !Array.isArray(p.batch.ops)) return box;
+  const questions = p.batch.ops.filter(o => o && o.op === "add_item" && o.kind === "question").map(o => String((o.item && o.item.text) || "").trim()).filter(Boolean);
+  if (!questions.length) return box;
+  p.quick = p.quick || {};
+  const pair = (q, idx) => ["yes", "no"].map(ans => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "btn sm qa-btn"; b.textContent = ans === "yes" ? "Yes" : "No";
+    if (p.quick[idx]) { b.disabled = true; if (p.quick[idx] === ans) b.classList.add("picked"); }
+    b.title = questions.length > 1 ? ans + " to: " + q : "answer " + ans;
+    b.onclick = e => { e.preventDefault(); e.stopPropagation(); quickAnswer(m, i, idx, ans, questions.length > 1 ? q : null); };
+    return b;
+  });
+  if (questions.length === 1) {
+    const acts = box.querySelector(".patch-acts");
+    if (!acts) return box;
+    const hint = acts.querySelector(".hint"), sep = document.createElement("span");
+    sep.className = "qa-sep";
+    acts.insertBefore(sep, hint);
+    for (const b of pair(questions[0], 0)) acts.insertBefore(b, hint);
+    return box;
+  }
+  const qa = document.createElement("div");
+  qa.className = "patch-qa";
+  questions.forEach((q, idx) => {
+    const row = document.createElement("div"), t = document.createElement("span");
+    row.className = "qa-row"; t.className = "qa-q"; t.textContent = q; t.title = q;
+    row.appendChild(t);
+    for (const b of pair(q, idx)) row.appendChild(b);
+    qa.appendChild(row);
+  });
+  const acts = box.querySelector(".patch-acts");
+  if (acts) box.insertBefore(qa, acts); else box.appendChild(qa);
+  return box;
+};
+function quickAnswer(m, i, idx, ans, question) {
+  if (generating) { toast("wait for null to finish first", "x"); return; }
+  if (m.patch.quick && m.patch.quick[idx]) return;
+  m.patch.quick = Object.assign({}, m.patch.quick, { [idx]: ans });
+  const s = currentSession();
+  if (s) { touchSession(s); saveSessions(); }
+  rerenderPatch(i);
+  promptEl.value = question ? ans + " to “" + question + "”" : ans;
+  send();
+}
 async function loadSample() {
   $("loadSample").disabled = true;
   try {
