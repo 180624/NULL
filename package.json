@@ -3,6 +3,7 @@
   "productName": "NULL",
   "version": "1.0.0",
   "description": "NULL - the AI that remembers every decision behind your project. Native desktop window for the local helper.",
+  "license": "MIT",
   "private": true,
   "main": "desktop/main.js",
   "scripts": {

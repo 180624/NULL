@@ -83,3 +83,7 @@ The tests cover the engine, the prompts, the desktop helper, the web build and i
 - **Accounts** reach only their own rows, enforced by Postgres row-level security, not just by the server code.
 
 More detail: [`PUBLIC_WEB_PLAN.md`](PUBLIC_WEB_PLAN.md) (the web edition, step by step) and [`NULL_MASTER_SPEC.md`](NULL_MASTER_SPEC.md) (the whole design).
+
+## License
+
+[MIT](LICENSE): use it, change it, ship it, keep the copyright notice.
