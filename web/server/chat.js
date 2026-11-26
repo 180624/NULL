@@ -72,9 +72,21 @@ function readTurn(body) {
 }
 
 // the exact messages the model gets. buildMessages puts CORE_SYSTEM_PROMPT first, always
+// web edition: right after the locked core persona (null_core.js stays as the desktop app has it), before anything
+// the user can set. small fast models fill gaps with confident inventions; this tells NULL to say it doesn't know.
+const HONESTY_RULE = "facts you're not sure of: if the user mentions an obscure reference, meme, incident, person, product, place or term " +
+  "and you aren't certain what it is, don't guess and never invent events, definitions, quotes, numbers or sources to fill the gap. " +
+  "say flatly that you don't know it, in your usual dry tone, and ask what it is or where it's from. " +
+  "the same goes for anything about the user's own project that isn't in the context: ask, don't assume. " +
+  "a short \"no idea what that is. context?\" beats a confident wrong answer every time.";
+
 function buildPrompt(turn) {
-  return CORE.buildMessages({ history: turn.history, customInstructions: turn.customInstructions, styleLock: turn.styleLock,
+  const messages = CORE.buildMessages({ history: turn.history, customInstructions: turn.customInstructions, styleLock: turn.styleLock,
     projectContext: turn.projectContext, memories: turn.memories, budget: LIMITS.inputTokens }).messages;
+  const sys = messages[0];
+  if (sys && sys.role === "system" && sys.content.startsWith(CORE.CORE_SYSTEM_PROMPT))
+    sys.content = CORE.CORE_SYSTEM_PROMPT + "\n\n" + HONESTY_RULE + sys.content.slice(CORE.CORE_SYSTEM_PROMPT.length);
+  return messages;
 }
 
 // which model answers. env only: MODEL_CORE, MODEL_DEEP (falls back to core). deps.reserve (W3) may move a turn down a tier
@@ -353,4 +365,4 @@ async function handleCompute(request, env, deps) {
     status: 200, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
-module.exports = { handleChat, handleCompute, readTurn, buildPrompt, modelFor, cleanStream, LIMITS, _resetModels: () => { servedCache = { at: 0, ids: null }; replacedModels.clear(); resting.clear(); noPenalty.clear(); }, FALLBACKS, restFor, loopGuard, repeatAtEnd };
+module.exports = { handleChat, handleCompute, readTurn, buildPrompt, modelFor, cleanStream, LIMITS, _resetModels: () => { servedCache = { at: 0, ids: null }; replacedModels.clear(); resting.clear(); noPenalty.clear(); }, FALLBACKS, restFor, loopGuard, repeatAtEnd, HONESTY_RULE };
