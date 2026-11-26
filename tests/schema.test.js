@@ -113,6 +113,16 @@ describe("compute functions stay server-only", () => {
     assert.equal((await as(B, () => q("select * from compute_events"))).rows.length, 0);
     await assert.rejects(as(A, () => q("select compute_add($1, 'core', 1, now(), 1000000)", [A])), /permission denied/);
   });
+  test("the server's role (service_role) can call every compute function, without relying on default grants", async () => {
+    await db.exec("set role service_role;");
+    try {
+      const id = (await q("select compute_add($1, 'core', 10, now() - interval '3 hours', 1000000) as id", [B])).rows[0].id;
+      assert.ok(id);
+      await q("select compute_settle($1, 12)", [id]);
+      assert.ok((await q("select * from compute_user_events($1, now() - interval '1 day')", [B])).rows.length >= 1);
+      assert.ok(Number((await q("select compute_global_weight(now() - interval '1 day') as w")).rows[0].w) >= 12);
+    } finally { await db.exec("reset role;"); }
+  });
   test("compute_add refuses once the window is at the limit", async () => {
     const id = (await q("select compute_add($1, 'core', 600, now() - interval '3 hours', 1000) as id", [B])).rows[0].id;
     assert.ok(id);

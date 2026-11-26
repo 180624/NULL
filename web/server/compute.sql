@@ -63,6 +63,13 @@ revoke all on function compute_user_events(uuid, timestamptz) from public, anon,
 revoke all on function compute_global_weight(timestamptz) from public, anon, authenticated;
 revoke all on function compute_add(uuid, text, integer, timestamptz, bigint) from public, anon, authenticated;
 revoke all on function compute_settle(bigint, integer) from public, anon, authenticated;
+-- and say outright that the server may: projects that don't grant new functions to service_role by default
+-- would otherwise refuse every call (HTTP 403 from the API)
+grant usage on schema public to service_role;
+grant execute on function compute_user_events(uuid, timestamptz) to service_role;
+grant execute on function compute_global_weight(timestamptz) to service_role;
+grant execute on function compute_add(uuid, text, integer, timestamptz, bigint) to service_role;
+grant execute on function compute_settle(bigint, integer) to service_role;
 
 -- events older than a day never matter again: a daily job can delete them
 -- delete from compute_events where at < now() - interval '2 days';

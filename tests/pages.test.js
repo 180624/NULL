@@ -50,6 +50,19 @@ describe("Pages Function", () => {
     assert.equal((await me.json()).email, "a@x.io");
     assert.equal((await P.handle(ctx("/api/me", {}, env), { deps })).status, 401);
   });
+  test("the account still loads when the compute bar's store fails (so chats load and save)", async () => {
+    P._resetLimits();
+    const { env, deps } = memDeps();
+    const up = await (await P.handle(ctx("/api/auth/signup", post("/", { email: "c@x.io", password: "long enough pw", age13: true }), env), { deps })).json();
+    const broken = Object.assign({}, deps, { compute: { status: async () => { throw new Error("compute store 403"); } } });
+    const orig = console.error, logged = []; console.error = m => logged.push(String(m));
+    try {
+      const me = await P.handle(ctx("/api/me", { headers: { authorization: "Bearer " + up.session.access_token } }, env), { deps: broken });
+      assert.equal(me.status, 200);
+      assert.equal((await me.json()).compute, null);
+      assert.match(logged.join("\n"), /compute store 403/, "the cause goes to the server log");
+    } finally { console.error = orig; }
+  });
   test("slows down repeated sign-in attempts from one address, not from others", async () => {
     P._resetLimits();
     const { env, deps } = memDeps();

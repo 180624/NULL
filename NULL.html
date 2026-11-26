@@ -5008,7 +5008,7 @@ $("setSystem").addEventListener("input", () => {
 document.addEventListener("visibilitychange", () => { if (document.hidden && signedIn()) { clearTimeout(chatTimer); flushChats(); } });
 async function webBoot() {
   const me = await bridgeFetch("/me");
-  if (!me.ok) { if (!signedIn()) showGate(); return; }
+  if (!me.ok) { if (!signedIn()) showGate(); else toast("couldn't reach your account: " + (me.error || "try again"), "x"); return; }
   $("acctHint").textContent = me.email + " \u00b7 " + (me.plan === "deep" ? "NULL Pro" : "NULL Core (free)");
   settings.customInstructions = me.customInstructions || "";
   $("setSystem").value = settings.customInstructions;

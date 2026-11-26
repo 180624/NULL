@@ -72,14 +72,16 @@ async function handleApi(request, env, deps) {
 
     // everything below needs an account
     const authed = Object.assign({}, deps, { authenticate: req => authenticate(req, env, deps) });
-    if (p === "/api/chat") return handleChat(request, env, authed);
-    if (p === "/api/compute") return handleCompute(request, env, authed);
+    if (p === "/api/chat") return await handleChat(request, env, authed);
+    if (p === "/api/compute") return await handleCompute(request, env, authed);
     const user = await authenticate(request, env, deps);
     if (!user) return fail(401, "sign in first");
     const { db } = deps;
 
     if (p === "/api/me" && m === "GET")
-      return json(200, { ok: true, email: user.email, plan: user.plan, customInstructions: user.customInstructions, compute: deps.compute ? await deps.compute.status(user, "core") : null });
+      // the account answers even if the compute bar can't: a compute fault must never stop chats loading
+      return json(200, { ok: true, email: user.email, plan: user.plan, customInstructions: user.customInstructions,
+        compute: deps.compute ? await deps.compute.status(user, "core").catch(e => { console.error("NULL api error: " + (e && e.message)); return null; }) : null });
 
     if (p === "/api/projects" && m === "GET") return json(200, { ok: true, projects: await db.listProjects(user) });
     if (p === "/api/project" && m === "GET") {
@@ -120,6 +122,7 @@ async function handleApi(request, env, deps) {
     }
     return fail(404, "not found");
   } catch (e) {
+    if (!e.status) console.error("NULL api error: " + (e && e.message));   // server log only: the page gets the plain message
     return fail(e.status || 500, e.status ? e.message : "something went wrong on null's server");
   }
 }
