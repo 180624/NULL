@@ -62,7 +62,10 @@ if (require.main === module) builder.build({
   }
 }).then(out => {
   const exe = out.find(f => f.endsWith(".exe"));
-  console.log("built: " + exe + " (" + (fs.statSync(exe).size / 1048576).toFixed(1) + " MB), version " + pkg.version);
+  // the same installer under a name that never changes, so .../releases/latest/download/NULL-Setup.exe always works
+  const stable = path.join(path.dirname(exe), "NULL-Setup.exe");
+  fs.copyFileSync(exe, stable);
+  console.log("built: " + exe + " (" + (fs.statSync(exe).size / 1048576).toFixed(1) + " MB), version " + pkg.version + "\n  and " + stable + " (attach both to the GitHub release)");
 }).catch(e => { console.error(e.message); process.exit(1); });
 
 module.exports = { FILES, audit };

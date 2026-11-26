@@ -119,8 +119,17 @@ describe("deploy files in the build", () => {
   });
   test("the page loads nothing from other sites (so the policy can stay 'self')", () => {
     const page = fs.readFileSync(path.join(OUT, "index.html"), "utf8");
-    const external = [...page.matchAll(/(?:src|href)=["'](https?:)?\/\/[^"']+/g)].map(m => m[0]);
-    assert.deepEqual(external, []);
+    // things a page loads by itself: any src=, and <link href> (stylesheets, icons, manifests). an <a href> only goes there when clicked
+    const loads = [...page.matchAll(/src=["'](https?:)?\/\/[^"']+/g), ...page.matchAll(/<link\b[^>]*\bhref=["'](https?:)?\/\/[^"']+/g)].map(m => m[0]);
+    assert.deepEqual(loads, []);
+    // the only links off the site are the Windows download and its release notes, on this project's GitHub
+    const away = [...page.matchAll(/<a\b[^>]*\bhref=["'](https?:\/\/[^"']+)/g)].map(m => m[1]);
+    assert.ok(away.length >= 1 && away.every(u => u.startsWith("https://github.com/180624/NULL/releases/")), away.join(", "));
+  });
+  test("the Windows download points at the latest release's stable installer name", () => {
+    const page = fs.readFileSync(path.join(OUT, "index.html"), "utf8");
+    assert.match(page, /href="https:\/\/github\.com\/180624\/NULL\/releases\/latest\/download\/NULL-Setup\.exe"/);
+    assert.match(page, />Download for Windows</);
   });
   test("a 404 page ships; server code never does", () => {
     assert.ok(fs.existsSync(path.join(OUT, "404.html")));
