@@ -45,7 +45,7 @@ const CHAT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const PROJECT_ID = /^p_[a-z0-9_]{3,40}$/;
 const TOKEN_TXT = path.join(TOKEN_DIR, "bridge_token.txt");
 const TOKEN_JS = path.join(TOKEN_DIR, "bridge_token.js");     // only for the old file:// page, deleted after migration
-const LOG_FILE = path.join(DIR, "null_helper.log");
+const LOG_FILE = envPath("NULL_LOG_FILE", path.join(DIR, "null_helper.log"));   // the installed app logs to %APPDATA%\NULL
 const ARCHIVE_DIR = envPath("NULL_ARCHIVE_DIR", path.join(DIR, "archive_roblox"));
 const MAX_BODY = 16 * 1024 * 1024;     // a full chat archive can be several mb
 // { vaultPath }. tests point this at a temp file so they never touch your real vault setting
@@ -359,6 +359,7 @@ function keyStatus() {
   for (const f of SECRET_FIELDS) { const v = env[KEY_VARS[f]] || ""; out[f] = { set: !!v, last4: v ? v.slice(-4) : "" }; }
   out.customUrl = env.CUSTOM_BASE_URL || "";
   out.customModel = env.CUSTOM_MODEL || "";
+  out.envFile = ENV_FILE;   // where the keys are kept, so the page names the right place (E:\NULL\.env, or %APPDATA%\NULL\.env installed)
   return out;
 }
 

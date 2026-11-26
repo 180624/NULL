@@ -17,22 +17,40 @@ const { fork, execFile } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
-// where null_helper.js, NULL.html and the data live
+// tests run with their own browser storage (and, installed, their own user files) instead of %APPDATA%\NULL.
+// this has to come first: everything below reads userData.
+if (process.env.NULL_USER_DATA) app.setPath("userData", path.resolve(process.env.NULL_USER_DATA));
+
+// the installed app (npm run dist:win) carries null_helper.js and the page inside itself; everything that belongs
+// to the person using it (keys in .env, chats, projects, settings, the log) lives in their own %APPDATA%\NULL.
+// it ships with no keys: NULL asks for one in Settings on first run.
+const BUNDLED = !process.env.NULL_HOME && app.isPackaged && fs.existsSync(path.join(app.getAppPath(), "null_helper.js"));
+
+// where null_helper.js and NULL.html live
 function nullHome() {
   if (process.env.NULL_HOME) return path.resolve(process.env.NULL_HOME);
+  if (BUNDLED) return app.getAppPath();
   // packaged: E:\NULL\dist\NULL-win32-x64\NULL.exe -> E:\NULL. from source: E:\NULL\desktop\main.js -> E:\NULL
   return app.isPackaged ? path.resolve(path.dirname(process.execPath), "..", "..") : path.resolve(__dirname, "..");
 }
 const HOME = nullHome();
+const USER_HOME = BUNDLED ? app.getPath("userData") : HOME;   // %APPDATA%\NULL when installed, else the NULL folder
 const PORT = Number(process.env.NULL_HELPER_PORT) || 41932;
 const ORIGIN = "http://127.0.0.1:" + PORT;
 const BG = "#0a0a0a";
 const ICON = path.join(HOME, "null_v2.ico");
-const TOKEN_DIR = process.env.NULL_TOKEN_DIR ? path.resolve(process.env.NULL_TOKEN_DIR) : HOME;
+const TOKEN_DIR = process.env.NULL_TOKEN_DIR ? path.resolve(process.env.NULL_TOKEN_DIR) : USER_HOME;
+// the installed app's per-user files, handed to the helper (a folder setup keeps the helper's own defaults)
+const USER_PATHS = BUNDLED ? {
+  NULL_DATA_ROOT: path.join(USER_HOME, "data"),
+  NULL_ENV_FILE: path.join(USER_HOME, ".env"),
+  NULL_TOKEN_DIR: TOKEN_DIR,
+  NULL_CONFIG_FILE: path.join(USER_HOME, "bridge_config.json"),
+  NULL_LOG_FILE: path.join(USER_HOME, "null_helper.log"),
+  NULL_ARCHIVE_DIR: path.join(USER_HOME, "archive")
+} : {};
 
 let win = null, helper = null, quitting = false;
-// tests run with their own browser storage instead of %APPDATA%\NULL
-if (process.env.NULL_USER_DATA) app.setPath("userData", path.resolve(process.env.NULL_USER_DATA));
 
 // one NULL at a time: a second launch just brings the window forward
 const firstInstance = app.requestSingleInstanceLock();
@@ -65,7 +83,8 @@ function startHelper() {
     const script = path.join(HOME, "null_helper.js");
     if (!fs.existsSync(script)) return reject(new Error("null_helper.js not found in " + HOME));
     // electron's own node runs the helper: no separate node.exe needed
-    helper = fork(script, [], { cwd: HOME, env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: "1" }), stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true });
+    if (BUNDLED) fs.mkdirSync(USER_HOME, { recursive: true });
+    helper = fork(script, [], { cwd: USER_HOME, env: Object.assign({}, process.env, USER_PATHS, { ELECTRON_RUN_AS_NODE: "1" }), stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true });
     const t = setTimeout(() => reject(new Error("the helper didn't start within 10 seconds")), 10000);
     helper.on("message", m => { if (m && m.ready) { clearTimeout(t); resolve(m); } });
     helper.on("exit", code => { clearTimeout(t); helper = null; if (!quitting) reject(new Error("the helper stopped (exit code " + code + "). see null_helper.log")); });
@@ -84,7 +103,7 @@ function stopHelper() {
 function errorPage(message) {
   const html = "<!doctype html><meta charset=utf-8><title>NULL</title><body style=\"margin:0;background:" + BG + ";color:#ddd;font:14px/1.6 system-ui;display:grid;place-items:center;height:100vh\">" +
     "<div style=\"max-width:520px;padding:24px\"><div style=\"font:600 12px monospace;letter-spacing:.3em;color:#666\">NULL</div><p>null couldn't start its local helper.</p><pre style=\"white-space:pre-wrap;color:#999\">" +
-    String(message).replace(/[<&]/g, c => c === "<" ? "&lt;" : "&amp;") + "</pre><p style=\"color:#666\">close this window and open NULL again. if it keeps happening, check " + HOME.replace(/[<&]/g, "") + "\\null_helper.log.</p></div>";
+    String(message).replace(/[<&]/g, c => c === "<" ? "&lt;" : "&amp;") + "</pre><p style=\"color:#666\">close this window and open NULL again. if it keeps happening, check " + USER_HOME.replace(/[<&]/g, "") + "\\null_helper.log.</p></div>";
   return "data:text/html;charset=utf-8," + encodeURIComponent(html);
 }
 

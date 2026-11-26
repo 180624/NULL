@@ -59,3 +59,6 @@ shortcut-backup/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# installer output (npm run dist:win)
+release/

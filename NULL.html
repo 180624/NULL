@@ -3986,8 +3986,11 @@ thread.addEventListener("change", e => {
 /* @local-only:start */
 const aiHeaders = key => SERVED ? { "Content-Type": "application/json", "X-Null-Token": BRIDGE_TOKEN } : { "Content-Type": "application/json", "Authorization": "Bearer " + key };
 const aiUrl = (p, path) => SERVED ? "/ai/" + p.id + "/" + path : p.base + "/" + path;
+const envWhere = () => keyInfo.envFile || "E:\\NULL\\.env";   // the helper says where its .env is
+function showEnvWhere() { document.querySelectorAll("[data-keywhere]").forEach(x => x.textContent = "saved in " + envWhere() + " by the local helper, never sent back to this page"); }
 function applyKeyInfo(k) {
-  keyInfo = { groq: k.groq, gemini: k.gemini, cerebras: k.cerebras, customKey: k.customKey, customUrl: k.customUrl || "", customModel: k.customModel || "" };
+  keyInfo = { groq: k.groq, gemini: k.gemini, cerebras: k.cerebras, customKey: k.customKey, customUrl: k.customUrl || "", customModel: k.customModel || "", envFile: k.envFile || keyInfo.envFile || "" };
+  showEnvWhere();
   groqKey = keyInfo.groq.set ? ON_HELPER : "";
   backup.geminiKey = keyInfo.gemini.set ? ON_HELPER : "";
   backup.cerebrasKey = keyInfo.cerebras.set ? ON_HELPER : "";
@@ -4018,11 +4021,11 @@ async function saveServedKey(field, value, inp) {
   if (!r.ok) { toast(r.error || "couldn't save that", "x"); return; }
   if (inp && field !== "customUrl" && field !== "customModel") inp.value = "";
   applyKeyInfo(r);
-  toast(value ? (field === "customUrl" || field === "customModel" ? "saved" : "key saved in E:\\NULL\\.env") : "removed", value ? "save" : "x");
+  toast(value ? (field === "customUrl" || field === "customModel" ? "saved" : "key saved in " + envWhere()) : "removed", value ? "save" : "x");
   if (field === "groq" && value) verifyModels();
 }
 function initServedKeys() {
-  document.querySelectorAll("[data-keywhere]").forEach(x => x.textContent = "saved in E:\\NULL\\.env by the local helper, never sent back to this page");
+  showEnvWhere();
   for (const [id, field] of Object.entries(SERVED_KEY_FIELDS)) {
     const inp = $(id);
     inp.dataset.ph = inp.placeholder;
