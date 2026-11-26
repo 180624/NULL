@@ -1,10 +1,11 @@
 // web edition /api/chat (W2): the server builds the prompt with the core persona first, whatever the client sends,
 // and nothing about the provider or model reaches the page. a mock provider stands in for the real one.
 "use strict";
-const { test, describe } = require("node:test");
+const { test, describe, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
-const { handleChat, LIMITS } = require("../web/server/chat.js");
+const { handleChat, LIMITS, _resetModels } = require("../web/server/chat.js");
+beforeEach(() => _resetModels());   // replaced and resting models are kept per running instance: start each test clean
 const C = require("../null_core.js");
 
 const ENV = { AI_BASE_URL: "https://provider.example/v1/", AI_API_KEY: "test-hosted-key", MODEL_CORE: "llama-3.3-70b-versatile", MODEL_DEEP: "openai/gpt-oss-120b" };
@@ -167,7 +168,6 @@ describe("dev server", () => {
 });
 
 describe("a retired or missing model", () => {
-  const { _resetModels } = require("../web/server/chat.js");
   // the provider no longer serves MODEL_CORE; /models lists what this key can use
   function retiredProvider(served) {
     const calls = [], ok = mockProvider();
@@ -183,17 +183,17 @@ describe("a retired or missing model", () => {
   }
   const quiet = async fn => { const orig = console.error, logged = []; console.error = m => logged.push(String(m)); try { return Object.assign(await fn(), { logged }); } finally { console.error = orig; } };
 
-  test("picks a model the key serves (the desktop's preference order), answers, and names the setting to change", async () => {
-    _resetModels();
+  test("picks the first fast model the key serves, answers, and names the setting to change", async () => {
     const p = retiredProvider(["qwen/qwen3-32b", "openai/gpt-oss-120b", "llama-3.1-8b-instant", "whisper-large-v3"]);
     const r = await quiet(() => chat(turn(), { provider: p }));
     assert.equal(r.res.status, 200);
     assert.match(r.text, /hel/);
-    assert.deepEqual(p.calls.map(c => c.model), ["llama-3.3-70b-versatile", null, "qwen/qwen3-32b"]);
-    assert.match(r.logged.join("\n"), /llama-3\.3-70b-versatile isn't served by this key \(MODEL_CORE\); using qwen\/qwen3-32b\. set MODEL_CORE to it/);
+    assert.deepEqual(p.calls.map(c => c.model), ["llama-3.3-70b-versatile", null, "llama-3.1-8b-instant"]);
+    assert.match(r.logged.join("\n"), /llama-3\.3-70b-versatile isn't served by this key \(MODEL_CORE\); using llama-3\.1-8b-instant\. set MODEL_CORE to it/);
     assert.doesNotMatch(r.text, /qwen|llama|MODEL_CORE/, "the page never sees model ids");
   });
   test("later messages go straight to the replacement (no extra round trip)", async () => {
+    await quiet(() => chat(turn(), { provider: retiredProvider(["qwen/qwen3-32b"]) }));
     const p = retiredProvider(["qwen/qwen3-32b"]);
     const r = await quiet(() => chat(turn(), { provider: p }));
     assert.equal(r.res.status, 200);
@@ -207,5 +207,66 @@ describe("a retired or missing model", () => {
     assert.match(r.text, /had a problem/);
     assert.match(r.logged.join("\n"), /NULL ai error: 404 on tier core .*does not exist/);
     _resetModels();
+  });
+});
+
+describe("rate limits (429): fall back to the next model", () => {
+  // MODEL_CORE is rate-limited (too much output per minute); everything else answers
+  function limitedProvider(limited, served, retryAfter) {
+    const calls = [], ok = mockProvider();
+    const fetch = async (url, init) => {
+      url = String(url);
+      if (url.endsWith("/models")) { calls.push(null); return new Response(JSON.stringify({ data: served.map(id => ({ id })) }), { status: 200 }); }
+      const body = JSON.parse(init.body);
+      calls.push(body.model);
+      if (limited.includes(body.model)) return new Response(JSON.stringify({ error: { message: "Request too large for model `" + body.model + "` on output tokens per minute (OTPM): Limit 1000, Requested 1538. Please try again in 7.5s." } }), { status: 429, headers: retryAfter ? { "retry-after": String(retryAfter) } : {} });
+      return ok.fetch(url, init);
+    };
+    return { fetch, calls };
+  }
+  const quiet = async fn => { const orig = console.error, logged = []; console.error = m => logged.push(String(m)); try { return Object.assign(await fn(), { logged }); } finally { console.error = orig; } };
+  const env = Object.assign({}, ENV, { MODEL_CORE: "openai/gpt-oss-20b" });
+  const served = ["openai/gpt-oss-20b", "llama-3.1-8b-instant", "qwen/qwen3-32b"];
+
+  test("a 429 moves the turn to the next fast model the key serves, and the page gets the answer", async () => {
+    const p = limitedProvider(["openai/gpt-oss-20b"], served);
+    const r = await quiet(() => chat(turn(), { provider: p, env }));
+    assert.equal(r.res.status, 200);
+    assert.match(r.text, /hel/);
+    assert.deepEqual(p.calls, ["openai/gpt-oss-20b", null, "llama-3.1-8b-instant"]);
+    assert.match(r.logged.join("\n"), /openai\/gpt-oss-20b is rate-limited .*; trying llama-3\.1-8b-instant/);
+    assert.doesNotMatch(r.text, /gpt-oss|llama|rate/i);
+  });
+  test("while it rests, the limited model is skipped (no wasted round trip)", async () => {
+    await quiet(() => chat(turn(), { provider: limitedProvider(["openai/gpt-oss-20b"], served), env }));
+    const p = limitedProvider([], served);
+    const r = await quiet(() => chat(turn(), { provider: p, env }));
+    assert.equal(r.res.status, 200);
+    assert.deepEqual(p.calls, ["llama-3.1-8b-instant"]);
+  });
+  test("the rest follows the provider: retry-after header, else the 'try again in' in its message, else a minute", () => {
+    const { restFor } = require("../web/server/chat.js");
+    const res = h => ({ headers: new Headers(h || {}) });
+    assert.equal(restFor(res({ "retry-after": "12" }), "try again in 7.5s"), 12000);
+    assert.equal(restFor(res(), "Limit 1000. Please try again in 7.5s."), 7500);
+    assert.equal(restFor(res(), "Please try again in 2m3.5s."), 123500);
+    assert.equal(restFor(res(), "rate limited"), 60000);
+    assert.equal(restFor(res({ "retry-after": "99999" }), ""), 600000, "never longer than 10 minutes");
+  });
+  test("when every model is limited, a plain 'busy' and no more than four tries", async () => {
+    const p = limitedProvider(served, served);
+    const r = await quiet(() => chat(turn(), { provider: p, env }));
+    assert.equal(r.res.status, 503);
+    assert.match(r.text, /busy/);
+    assert.ok(p.calls.filter(Boolean).length <= 4);
+  });
+  test("NULL Core asks for light reasoning, NULL Deep for full", async () => {
+    const seen = [];
+    const p = { fetch: async (url, init) => { seen.push(JSON.parse(init.body)); return mockProvider().fetch(url, init); } };
+    await chat(turn(), { provider: p, env });
+    await chat(turn({ tier: "deep" }), { provider: p, env });
+    assert.equal(seen[0].reasoning_effort, "low");
+    assert.equal(seen[1].model, "openai/gpt-oss-120b");
+    assert.equal(seen[1].reasoning_effort, "high");
   });
 });

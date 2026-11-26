@@ -257,6 +257,8 @@ Then run the dev server against it. Not yet tried against a real Supabase projec
    | `MODEL_LIGHT` | the lightweight fallback model id (falls back to Core if unset) |
    | `BETA_START` | the launch moment, e.g. `2026-12-01T00:00:00Z`: NULL Deep is free for 14 days from it |
 
+   **Models:** if a model is retired (404) or rate-limited (429), the server tries the next fast model the key serves and logs which one. A rate-limited model rests for as long as the provider asks. `MODEL_FALLBACKS` (comma-separated ids) replaces the built-in order. NULL Core uses light reasoning; NULL Deep uses full.
+
    Optional, with defaults: `COMPUTE_BUDGET` (120000), `COMPUTE_WINDOW_HOURS` (3), `DEEP_MULTIPLIER` (5), `LIGHT_DAILY_CAP` (200000), `GLOBAL_DAILY_CAP` (20000000), `BETA_DAYS` (14).
 4. `npm run deploy:web`: builds, runs every test, then uploads `web/dist` and the Function. Settings only apply to deployments made after they're saved, so run this after step 3.
 5. `npm run check:web -- https://null-web.pages.dev`: it must print "all checks passed".

@@ -92,21 +92,47 @@ async function providerReason(res) {
   return why.replace(/\b(gsk_|sk-|csk-|AIza|sb_secret_)[\w-]+/g, "[key]").replace(/\s+/g, " ").slice(0, 240);
 }
 
-// models this key serves (GET /models), cached 10 minutes per instance; configured id -> the replacement in use
+// where a turn goes when its model is gone (404) or rate-limited (429): fast models with high limits first.
+// MODEL_FALLBACKS (comma-separated ids) replaces the built-in order; only models the key serves are tried.
+const FALLBACKS = {
+  core: ["openai/gpt-oss-20b", "llama-3.1-8b-instant", "meta-llama/llama-4-scout-17b-16e-instruct", "qwen/qwen3-32b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
+  deep: ["openai/gpt-oss-120b", "qwen/qwen3-32b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b", "meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.1-8b-instant"]
+};
+const MAX_TRIES = 4;
 let servedCache = { at: 0, ids: null };
-const replacedModels = new Map();
-async function replacementModel(env, fetchFn, slot, broken) {
+const replacedModels = new Map();   // configured id the provider doesn't serve -> the model used instead
+const resting = new Map();          // model -> time it may be tried again (after a 429)
+
+// models this key serves (GET /models), cached 10 minutes per instance; null if the list can't be read
+async function servedModels(env, fetchFn) {
+  if (servedCache.ids && Date.now() - servedCache.at < 10 * 60 * 1000) return servedCache.ids;
   try {
-    if (!servedCache.ids || Date.now() - servedCache.at > 10 * 60 * 1000) {
-      const r = await fetchFn(String(env.AI_BASE_URL).replace(/\/+$/, "") + "/models", { headers: { "Authorization": "Bearer " + env.AI_API_KEY } });
-      if (!r.ok) return null;
-      const j = await r.json();
-      servedCache = { at: Date.now(), ids: new Set(((j && j.data) || []).map(m => m && m.id).filter(Boolean)) };
-    }
-    const ids = new Set([...servedCache.ids].filter(id => id !== broken));
-    const pick = CORE.resolveSlotIds(ids)[slot];
-    return pick && pick !== broken ? pick : null;
+    const r = await fetchFn(String(env.AI_BASE_URL).replace(/\/+$/, "") + "/models", { headers: { "Authorization": "Bearer " + env.AI_API_KEY } });
+    if (!r.ok) return null;
+    const j = await r.json();
+    servedCache = { at: Date.now(), ids: new Set(((j && j.data) || []).map(m => m && m.id).filter(Boolean)) };
+    return servedCache.ids;
   } catch (e) { return null; }
+}
+// the next model to try: fallback order, served by the key, not tried yet this turn, not resting
+async function nextModel(env, fetchFn, tier, tried) {
+  const order = env.MODEL_FALLBACKS ? String(env.MODEL_FALLBACKS).split(",").map(s => s.trim()).filter(Boolean) : FALLBACKS[tier === "deep" ? "deep" : "core"];
+  const served = await servedModels(env, fetchFn);
+  const now = Date.now();
+  const ok = id => !tried.has(id) && !((resting.get(id) || 0) > now) && (!served || served.has(id));
+  const pick = order.find(ok);
+  if (pick || !served) return pick || null;
+  // nothing from the list: whatever general chat model the key serves, by the desktop app's own judgement
+  const spare = new Set([...served].filter(ok));
+  return CORE.resolveSlotIds(spare).main || null;
+}
+// how long a rate-limited model rests: the provider's retry-after, else "try again in 12.5s" in its message, else 60s
+function restFor(res, why) {
+  const h = Number(res.headers && res.headers.get && res.headers.get("retry-after"));
+  if (Number.isFinite(h) && h > 0) return Math.min(h, 600) * 1000;
+  const m = /try again in (?:(\d+)m)?([\d.]+)s/i.exec(why || "");
+  if (m) return Math.min((Number(m[1] || 0) * 60 + Number(m[2])) * 1000, 600000);
+  return 60000;
 }
 
 // upstream SSE -> our SSE: only content, reasoning (counted by the page, never shown), finish reason and usage
@@ -182,32 +208,38 @@ async function handleChat(request, env, deps) {
   const promptTokens = messages.reduce((a, m) => a + CORE.estTokens(m.content) + 4, 0);
   const plan = await deps.reserve(user, turn.tier, turn, promptTokens);
   if (plan.error) return fail(plan.status || 429, plan.error, plan.compute ? { compute: plan.compute } : null);
-  const { slot } = modelFor(plan.tier, env);
-  let model = replacedModels.get(modelFor(plan.tier, env).model) || modelFor(plan.tier, env).model;
+  const { slot, model: configured } = modelFor(plan.tier, env);
+  // NULL Core thinks lightly (fast, and less of the provider's output-per-minute budget); NULL Deep thinks fully
+  const think = plan.tier === "deep" ? "deep" : "fast";
   const bodyFor = m => Object.assign({ model: m, messages, stream: true, temperature: turn.temperature, max_tokens: LIMITS.maxReply },
-    CORE.reasoningParams(m, slot, "deep"));
+    CORE.reasoningParams(m, slot, think));
   const call = m => deps.fetch(String(env.AI_BASE_URL).replace(/\/+$/, "") + "/chat/completions", {
     method: "POST", signal: request.signal,
     headers: { "Content-Type": "application/json", "Authorization": "Bearer " + env.AI_API_KEY },
     body: JSON.stringify(bodyFor(m)) });
 
+  // the configured model (or what replaced it), unless it's resting after a rate limit; then down the fallback list.
+  // a 404 for the model (retired, not on this key) or a 429 (rate or size limit) moves on to the next model.
+  const tried = new Set();
+  let model = replacedModels.get(configured) || configured;
+  if ((resting.get(model) || 0) > Date.now()) model = (await nextModel(env, deps.fetch, plan.tier, new Set([model]))) || model;
   let res, why = "";
   try {
-    res = await call(model);
-    if (!res.ok || !res.body) {
+    for (let i = 0; i < MAX_TRIES && model; i++) {
+      tried.add(model);
+      res = await call(model);
+      if (res.ok && res.body) break;
       why = await providerReason(res);
-      // the configured model is gone (retired, or not on this key): pick one the key serves, the way the desktop app
-      // does, retry once, and keep using it in this instance. the log says which setting to change.
-      if (res.status === 404 && /model/i.test(why)) {
-        const pick = await replacementModel(env, deps.fetch, slot, model);
-        if (pick) {
-          console.error("NULL ai: model " + model + " isn't served by this key (" + settingFor(plan.tier, env) + "); using " + pick + ". set " + settingFor(plan.tier, env) + " to it.");
-          replacedModels.set(modelFor(plan.tier, env).model, pick);
-          model = pick;
-          res = await call(model);
-          why = res.ok && res.body ? "" : await providerReason(res);
-        }
-      }
+      const gone = res.status === 404 && /model/i.test(why), limited = res.status === 429;
+      if (!gone && !limited) break;
+      if (limited) resting.set(model, Date.now() + restFor(res, why));
+      const next = await nextModel(env, deps.fetch, plan.tier, tried);
+      if (gone) {
+        console.error("NULL ai: model " + model + " isn't served by this key (" + settingFor(plan.tier, env) + ")" + (next ? "; using " + next + ". set " + settingFor(plan.tier, env) + " to it." : "; nothing else to use."));
+        if (next && model === (replacedModels.get(configured) || configured)) replacedModels.set(configured, next);
+      } else console.error("NULL ai: " + model + " is rate-limited (" + why.slice(0, 140) + ")" + (next ? "; trying " + next : "; no other model free"));
+      if (!next) break;
+      model = next;
     }
   } catch (e) {
     if (request.signal && request.signal.aborted) return fail(499, "stopped");
@@ -247,4 +279,4 @@ async function handleCompute(request, env, deps) {
     status: 200, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
-module.exports = { handleChat, handleCompute, readTurn, buildPrompt, modelFor, cleanStream, LIMITS, _resetModels: () => { servedCache = { at: 0, ids: null }; replacedModels.clear(); } };
+module.exports = { handleChat, handleCompute, readTurn, buildPrompt, modelFor, cleanStream, LIMITS, _resetModels: () => { servedCache = { at: 0, ids: null }; replacedModels.clear(); resting.clear(); }, FALLBACKS, restFor };
