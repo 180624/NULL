@@ -10,7 +10,7 @@
     "build": "node desktop/build.js",
     "test": "node --test tests",
     "build:web": "node web/build.js",
-    "deploy:web": "node web/build.js && node --test tests && npx wrangler pages deploy web/dist --project-name null-web --branch main",
+    "deploy:web": "node web/build.js && node --test tests && npx --yes wrangler@4 pages deploy web/dist --project-name null-web --branch main",
     "check:web": "node web/check-deploy.js"
   },
   "devDependencies": {

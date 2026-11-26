@@ -19,7 +19,9 @@ async function check(base, fetchFn) {
 
   const corePieces = CORE.CORE_SYSTEM_PROMPT.split("\n\n").map(p => p.slice(0, 60));
   for (const f of TEXT.filter(f => !f.startsWith("_"))) {   // _headers and _routes.json are read by Pages, never served
-    const r = await get("/" + f);
+    // Pages serves pretty URLs (/index.html -> /, /terms.html -> /terms): follow redirects, but only within the site
+    const r = await get("/" + f, { redirect: "follow" });
+    if (r.url && new URL(r.url).origin !== new URL(base).origin) { problems.push("/" + f + " redirects off the site, to " + r.url); continue; }
     if (r.status !== 200) { problems.push("/" + f + " is " + r.status + " (expected 200)"); continue; }
     const t = await r.text();
     const hits = leaks(t);
