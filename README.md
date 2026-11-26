@@ -15,7 +15,11 @@ It comes in two editions built from the same engine:
 
 ---
 
-## Desktop: run it on your machine
+## NULL for Windows (installer)
+
+Download **NULL-Setup.exe** from the [latest release](https://github.com/180624/NULL/releases/latest). It's a native window onto the web edition: sign in with your NULL account (or create one, 13+). No API key is needed, and the installer contains none. It's built with `npm run dist:win` from [`desktop/cloud.js`](desktop/cloud.js).
+
+## Desktop from source: run it on your machine with your own keys
 
 **Needs:** Windows 10/11 and [Node.js](https://nodejs.org) 22 or newer.
 
