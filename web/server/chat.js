@@ -24,7 +24,8 @@ const LIMITS = {
   digestChars: 6000, feedbackChars: 1500,
   memories: 100, memoryChars: 200,
   inputTokens: 12000,        // budget handed to buildMessages (older turns get lightened first)
-  maxReply: 4096
+  maxReply: 4096,
+  frequencyPenalty: 0.4   // passed to the provider; see the loop guard in cleanStream
 };
 const TIERS = ["core", "deep"];
 
@@ -102,6 +103,7 @@ const MAX_TRIES = 4;
 let servedCache = { at: 0, ids: null };
 const replacedModels = new Map();   // configured id the provider doesn't serve -> the model used instead
 const resting = new Map();          // model -> time it may be tried again (after a 429)
+const noPenalty = new Set();        // models the provider refused frequency_penalty for
 
 // models this key serves (GET /models), cached 10 minutes per instance; null if the list can't be read
 async function servedModels(env, fetchFn) {
@@ -136,11 +138,54 @@ function restFor(res, why) {
 }
 
 // upstream SSE -> our SSE: only content, reasoning (counted by the page, never shown), finish reason and usage
+// degenerate loops ("a b c d a b c d a b c d ..." until max tokens): the reply text is held back a few characters;
+// when its tail starts repeating an earlier stretch, the repeat is held, and at the fourth copy of a multi-word unit
+// it is dropped and the reply ends there. one or two repeats (a list, a table, a line of code) always pass.
+const LOOP = { hold: 24, minUnit: 12, maxUnit: 240, suspect: 16, copies: 4, minSpaces: 2 };
+function repeatAtEnd(text) {
+  const n = text.length;
+  let suspect = null;
+  for (let L = LOOP.minUnit; L <= LOOP.maxUnit && L < n; L++) {
+    if (text.charCodeAt(n - 1) !== text.charCodeAt(n - 1 - L)) continue;
+    let run = 0;
+    const cap = (LOOP.copies - 1) * L;
+    while (run < cap && n - 1 - run - L >= 0 && text.charCodeAt(n - 1 - run) === text.charCodeAt(n - 1 - run - L)) run++;
+    if (run < LOOP.suspect) continue;
+    const unit = text.slice(n - run - L, n - run);
+    if (!/\S/.test(unit) || (unit.match(/\s+/g) || []).length < LOOP.minSpaces) continue;
+    if (run >= cap) {
+      // confirmed: follow the match back to where the repetition really began, so exactly one copy stays
+      while (n - 1 - run - L >= 0 && text.charCodeAt(n - 1 - run) === text.charCodeAt(n - 1 - run - L)) run++;
+      return { start: n - run, unit: L, loop: true };
+    }
+    if (!suspect) suspect = { start: n - run, unit: L, loop: false };
+  }
+  return suspect;
+}
+function loopGuard() {
+  let text = "", sent = 0;
+  return {
+    // returns the text that's safe to show now, and whether a loop was found (the repeats are never shown)
+    push(s) {
+      text += s;
+      const rep = repeatAtEnd(text);
+      if (rep && rep.loop) { const out = text.slice(sent, Math.max(sent, rep.start)); sent = text.length; return { show: out, loop: rep.unit }; }
+      const safe = Math.min(text.length - LOOP.hold, rep ? rep.start : Infinity);
+      if (safe <= sent) return { show: "" };
+      const out = text.slice(sent, safe); sent = safe;
+      return { show: out };
+    },
+    end() { const out = text.slice(sent); sent = text.length; return out; }
+  };
+}
+
 function cleanStream(upstream, onDone, first) {
   const enc = new TextEncoder(), dec = new TextDecoder();
-  let buf = "", usage = null;
+  const guard = loopGuard();
+  let buf = "", usage = null, looped = 0, finished = false;
   const emit = (ctl, obj) => ctl.enqueue(enc.encode("data: " + JSON.stringify(obj) + "\n\n"));
   const handle = (ctl, line) => {
+    if (looped) return;
     line = line.trim();
     if (!line.startsWith("data:")) return;
     const data = line.slice(5).trim();
@@ -150,11 +195,21 @@ function cleanStream(upstream, onDone, first) {
     if (j.error) { emit(ctl, { error: { message: "null's brain stopped mid-reply. try again." } }); return; }
     const ch = j.choices && j.choices[0], d = (ch && ch.delta) || {};
     const delta = {};
-    if (typeof d.content === "string" && d.content) delta.content = d.content;
+    if (typeof d.content === "string" && d.content) {
+      const g = guard.push(d.content);
+      if (g.show) delta.content = g.show;
+      if (g.loop) looped = g.loop;
+    }
     const r = d.reasoning || d.reasoning_content;
     if (typeof r === "string" && r) delta.reasoning = r;
     const out = { choices: [{ delta }] };
-    if (ch && ch.finish_reason) out.choices[0].finish_reason = String(ch.finish_reason).slice(0, 20);
+    if (looped) out.choices[0].finish_reason = "stop";
+    else if (ch && ch.finish_reason) {
+      const rest = guard.end();
+      if (rest) delta.content = (delta.content || "") + rest;
+      out.choices[0].finish_reason = String(ch.finish_reason).slice(0, 20);
+    }
+    if (out.choices[0].finish_reason) finished = true;
     const u = (j.x_groq && j.x_groq.usage) || j.usage;
     if (u && Number.isFinite(u.prompt_tokens)) {
       usage = { prompt_tokens: u.prompt_tokens | 0, completion_tokens: u.completion_tokens | 0 };
@@ -162,19 +217,30 @@ function cleanStream(upstream, onDone, first) {
     }
     if (delta.content || delta.reasoning || out.choices[0].finish_reason || out.usage) emit(ctl, out);
   };
+  const finish = async ctl => {
+    if (!finished) { const rest = guard.end(); if (rest) emit(ctl, { choices: [{ delta: { content: rest } }] }); }
+    if (onDone) {
+      try { const last = await onDone(usage); if (last) emit(ctl, last); } catch (e) { /* usage bookkeeping never breaks a reply */ }
+    }
+    ctl.enqueue(enc.encode("data: [DONE]\n\n"));
+  };
   return upstream.pipeThrough(new TransformStream({
     start(ctl) { if (first) emit(ctl, first); },
-    transform(chunk, ctl) {
+    async transform(chunk, ctl) {
+      if (looped) return;
       buf += dec.decode(chunk, { stream: true });
       let nl;
-      while ((nl = buf.indexOf("\n")) >= 0) { handle(ctl, buf.slice(0, nl)); buf = buf.slice(nl + 1); }
+      while (!looped && (nl = buf.indexOf("\n")) >= 0) { handle(ctl, buf.slice(0, nl)); buf = buf.slice(nl + 1); }
+      if (looped) {
+        // the model is stuck: end the reply here and stop reading (the provider's stream is cancelled)
+        console.error("NULL ai: cut a repeating loop (unit of " + looped + " characters)");
+        await finish(ctl);
+        ctl.terminate();
+      }
     },
     async flush(ctl) {
       handle(ctl, buf + dec.decode());
-      if (onDone) {
-        try { const last = await onDone(usage); if (last) emit(ctl, last); } catch (e) { /* usage bookkeeping never breaks a reply */ }
-      }
-      ctl.enqueue(enc.encode("data: [DONE]\n\n"));
+      await finish(ctl);
     }
   }));
 }
@@ -211,8 +277,9 @@ async function handleChat(request, env, deps) {
   const { slot, model: configured } = modelFor(plan.tier, env);
   // NULL Core thinks lightly (fast, and less of the provider's output-per-minute budget); NULL Deep thinks fully
   const think = plan.tier === "deep" ? "deep" : "fast";
+  // frequency_penalty discourages repeating the same words (the loop guard in cleanStream catches what gets through)
   const bodyFor = m => Object.assign({ model: m, messages, stream: true, temperature: turn.temperature, max_tokens: LIMITS.maxReply },
-    CORE.reasoningParams(m, slot, think));
+    noPenalty.has(m) ? {} : { frequency_penalty: LIMITS.frequencyPenalty }, CORE.reasoningParams(m, slot, think));
   const call = m => deps.fetch(String(env.AI_BASE_URL).replace(/\/+$/, "") + "/chat/completions", {
     method: "POST", signal: request.signal,
     headers: { "Content-Type": "application/json", "Authorization": "Bearer " + env.AI_API_KEY },
@@ -230,6 +297,13 @@ async function handleChat(request, env, deps) {
       res = await call(model);
       if (res.ok && res.body) break;
       why = await providerReason(res);
+      // a model that doesn't take frequency_penalty: the same model again without it (not a new try)
+      if (res.status === 400 && /penalty/i.test(why) && !noPenalty.has(model)) {
+        noPenalty.add(model);
+        console.error("NULL ai: " + model + " refused frequency_penalty; sending without it");
+        tried.delete(model); i--;
+        continue;
+      }
       const gone = res.status === 404 && /model/i.test(why), limited = res.status === 429;
       if (!gone && !limited) break;
       if (limited) resting.set(model, Date.now() + restFor(res, why));
@@ -279,4 +353,4 @@ async function handleCompute(request, env, deps) {
     status: 200, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
-module.exports = { handleChat, handleCompute, readTurn, buildPrompt, modelFor, cleanStream, LIMITS, _resetModels: () => { servedCache = { at: 0, ids: null }; replacedModels.clear(); resting.clear(); }, FALLBACKS, restFor };
+module.exports = { handleChat, handleCompute, readTurn, buildPrompt, modelFor, cleanStream, LIMITS, _resetModels: () => { servedCache = { at: 0, ids: null }; replacedModels.clear(); resting.clear(); noPenalty.clear(); }, FALLBACKS, restFor, loopGuard, repeatAtEnd };

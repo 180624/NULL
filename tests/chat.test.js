@@ -270,3 +270,103 @@ describe("rate limits (429): fall back to the next model", () => {
     assert.equal(seen[1].reasoning_effort, "high");
   });
 });
+
+describe("repetition: frequency_penalty and the loop guard", () => {
+  const { loopGuard } = require("../web/server/chat.js");
+  const contentOf = sse => sse.split("\n\n").map(l => l.replace(/^data: /, "")).filter(l => l && l !== "[DONE]")
+    .map(l => { try { return JSON.parse(l); } catch (e) { return {}; } })
+    .map(j => (j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content) || "").join("");
+  const finishOf = sse => (sse.match(/"finish_reason":"(\w+)"/g) || []).map(s => s.slice(17, -1));
+  const quiet = async fn => { const orig = console.error, logged = []; console.error = m => logged.push(String(m)); try { return Object.assign(await fn(), { logged }); } finally { console.error = orig; } };
+  // a token-sized split, like a real stream
+  const tokens = s => s.match(/.{1,4}/gs);
+
+  test("the loop from the live log is cut after its first copy, and the reply ends cleanly", async () => {
+    const unit = "a brand equity gap closure risk KPIs metrics reporting dashboard ";
+    const reply = "oh, a smoke test. how thrilling. here's your deliverable: " + unit.repeat(40);
+    const r = await quiet(() => chat(turn(), { provider: mockProvider({ chunks: tokens(reply) }) }));
+    const shown = contentOf(r.text);
+    assert.equal(shown.trimEnd(), ("oh, a smoke test. how thrilling. here's your deliverable: " + unit).trimEnd());
+    assert.deepEqual(finishOf(r.text), ["stop"]);
+    assert.match(r.text, /data: \[DONE\]\n\n$/);
+    assert.match(r.logged.join("\n"), /cut a repeating loop \(unit of 65 characters\)/);
+  });
+  test("ordinary replies pass through unchanged: lists, tables, code with repeated lines, one repeated phrase", async () => {
+    const replies = [
+      "fine. three things:\n- ship it\n- ship it\n- then measure it\n",
+      "| step | owner |\n|---|---|\n| build | you |\n| build | you |\n| test | you |\n",
+      "```js\nlog(\"x\");\nlog(\"x\");\nlog(\"x\");\nlog(\"x\");\n```\nthat's four logs.",
+      "no, no, no. the plan is the plan is fine, but the budget isn't. the budget isn't the problem either.",
+      "short."
+    ];
+    for (const reply of replies) {
+      const r = await quiet(() => chat(turn(), { provider: mockProvider({ chunks: tokens(reply) }) }));
+      assert.equal(contentOf(r.text), reply, JSON.stringify(reply.slice(0, 30)));
+      assert.deepEqual(finishOf(r.text), ["stop"]);
+      assert.equal(r.logged.length, 0);
+    }
+  });
+  test("the guard holds back only a few characters while text streams", () => {
+    const g = loopGuard();
+    let shown = "";
+    for (const t of tokens("the quick brown fox jumps over the lazy dog and keeps running far away")) shown += g.push(t).show;
+    assert.ok(shown.length >= 70 - 24 - 4, "at most the hold-back is pending: " + shown.length);
+    assert.equal(shown + g.end(), "the quick brown fox jumps over the lazy dog and keeps running far away");
+  });
+  test("frequency_penalty 0.4 goes to the provider", async () => {
+    const r = await chat(turn());
+    assert.equal(r.calls[0].body.frequency_penalty, 0.4);
+  });
+  test("a model that refuses frequency_penalty gets the same turn without it, once, and is remembered", async () => {
+    const seen = [], ok = mockProvider();
+    const fetch = async (url, init) => {
+      const b = JSON.parse(init.body);
+      seen.push({ model: b.model, penalty: b.frequency_penalty });
+      if (b.frequency_penalty !== undefined) return new Response(JSON.stringify({ error: { message: "'frequency_penalty' is not supported with this model" } }), { status: 400 });
+      return ok.fetch(url, init);
+    };
+    const r = await quiet(() => chat(turn(), { provider: { fetch } }));
+    assert.equal(r.res.status, 200);
+    assert.deepEqual(seen, [{ model: "llama-3.3-70b-versatile", penalty: 0.4 }, { model: "llama-3.3-70b-versatile", penalty: undefined }]);
+    await quiet(() => chat(turn(), { provider: { fetch }, deps: {} }));
+    assert.equal(seen.length, 3, "the next turn skips straight to no penalty");
+  });
+});
+
+describe("loop guard: stops the provider and stays cheap", () => {
+  const { loopGuard } = require("../web/server/chat.js");
+  test("once a loop is cut, the provider's stream is cancelled (no more tokens are read)", async () => {
+    let pulled = 0, cancelled = false;
+    const enc = new TextEncoder(), unit = "metrics reporting dashboard synergy alignment ";
+    const body = new ReadableStream({
+      pull(ctl) {
+        pulled++;
+        const text = pulled === 1 ? "sure: " : unit;
+        ctl.enqueue(enc.encode("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\n"));
+        if (pulled > 5000) ctl.close();
+      },
+      cancel() { cancelled = true; }
+    });
+    const fetch = async () => new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+    const orig = console.error; console.error = () => {};
+    try {
+      const res = await handleChat(req(turn()), ENV, { fetch, authenticate: async () => user });
+      await res.text();
+      await new Promise(r => setTimeout(r, 50));   // the cancel travels back through the pipe asynchronously
+    } finally { console.error = orig; }
+    assert.ok(cancelled, "the provider stream was cancelled (pulled " + pulled + ")");
+    assert.ok(pulled < 20, "stopped after " + pulled + " chunks");
+  });
+  test("a long ordinary reply (16k characters) costs only milliseconds", () => {
+    const words = "the plan needs a budget a owner a deadline and one clear metric before anyone writes code".split(" ");
+    let text = "", i = 0;
+    while (text.length < 16000) text += words[(i * 7 + (i >> 3)) % words.length] + (i++ % 11 ? " " : ".\n");
+    const g = loopGuard(), t0 = process.hrtime.bigint();
+    let shown = "";
+    for (const t of text.match(/.{1,4}/gs)) shown += g.push(t).show;
+    shown += g.end();
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    assert.equal(shown, text);
+    assert.ok(ms < 150, "took " + ms.toFixed(1) + " ms");
+  });
+});
