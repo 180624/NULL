@@ -165,3 +165,47 @@ describe("dev server", () => {
     } finally { server.close(); }
   });
 });
+
+describe("a retired or missing model", () => {
+  const { _resetModels } = require("../web/server/chat.js");
+  // the provider no longer serves MODEL_CORE; /models lists what this key can use
+  function retiredProvider(served) {
+    const calls = [], ok = mockProvider();
+    const fetch = async (url, init) => {
+      url = String(url);
+      if (url.endsWith("/models")) { calls.push({ url, model: null }); return new Response(JSON.stringify({ data: served.map(id => ({ id })) }), { status: 200 }); }
+      const model = JSON.parse(init.body).model;
+      calls.push({ url, model });
+      if (model === "llama-3.3-70b-versatile") return new Response(JSON.stringify({ error: { message: "The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.", code: "model_not_found" } }), { status: 404 });
+      return ok.fetch(url, init);
+    };
+    return { fetch, calls };
+  }
+  const quiet = async fn => { const orig = console.error, logged = []; console.error = m => logged.push(String(m)); try { return Object.assign(await fn(), { logged }); } finally { console.error = orig; } };
+
+  test("picks a model the key serves (the desktop's preference order), answers, and names the setting to change", async () => {
+    _resetModels();
+    const p = retiredProvider(["qwen/qwen3-32b", "openai/gpt-oss-120b", "llama-3.1-8b-instant", "whisper-large-v3"]);
+    const r = await quiet(() => chat(turn(), { provider: p }));
+    assert.equal(r.res.status, 200);
+    assert.match(r.text, /hel/);
+    assert.deepEqual(p.calls.map(c => c.model), ["llama-3.3-70b-versatile", null, "qwen/qwen3-32b"]);
+    assert.match(r.logged.join("\n"), /llama-3\.3-70b-versatile isn't served by this key \(MODEL_CORE\); using qwen\/qwen3-32b\. set MODEL_CORE to it/);
+    assert.doesNotMatch(r.text, /qwen|llama|MODEL_CORE/, "the page never sees model ids");
+  });
+  test("later messages go straight to the replacement (no extra round trip)", async () => {
+    const p = retiredProvider(["qwen/qwen3-32b"]);
+    const r = await quiet(() => chat(turn(), { provider: p }));
+    assert.equal(r.res.status, 200);
+    assert.deepEqual(p.calls.map(c => c.model), ["qwen/qwen3-32b"]);
+  });
+  test("with nothing usable served, a plain 502 and the reason in the log", async () => {
+    _resetModels();
+    const p = retiredProvider([]);
+    const r = await quiet(() => chat(turn(), { provider: p }));
+    assert.equal(r.res.status, 502);
+    assert.match(r.text, /had a problem/);
+    assert.match(r.logged.join("\n"), /NULL ai error: 404 on tier core .*does not exist/);
+    _resetModels();
+  });
+});

@@ -83,6 +83,32 @@ function modelFor(tier, env) {
   return { model: env.MODEL_CORE, slot: "main" };
 }
 
+const settingFor = (tier, env) => tier === "deep" && env.MODEL_DEEP ? "MODEL_DEEP" : tier === "light" && env.MODEL_LIGHT ? "MODEL_LIGHT" : "MODEL_CORE";
+
+// the provider's reason for a refusal, for the server log: key-shaped strings blanked (providers don't echo keys anyway)
+async function providerReason(res) {
+  let why = "";
+  try { const t = await res.text(); let j = null; try { j = JSON.parse(t); } catch (e) {} why = String((j && j.error && (j.error.message || j.error.code)) || (j && j.message) || t || ""); } catch (e) {}
+  return why.replace(/\b(gsk_|sk-|csk-|AIza|sb_secret_)[\w-]+/g, "[key]").replace(/\s+/g, " ").slice(0, 240);
+}
+
+// models this key serves (GET /models), cached 10 minutes per instance; configured id -> the replacement in use
+let servedCache = { at: 0, ids: null };
+const replacedModels = new Map();
+async function replacementModel(env, fetchFn, slot, broken) {
+  try {
+    if (!servedCache.ids || Date.now() - servedCache.at > 10 * 60 * 1000) {
+      const r = await fetchFn(String(env.AI_BASE_URL).replace(/\/+$/, "") + "/models", { headers: { "Authorization": "Bearer " + env.AI_API_KEY } });
+      if (!r.ok) return null;
+      const j = await r.json();
+      servedCache = { at: Date.now(), ids: new Set(((j && j.data) || []).map(m => m && m.id).filter(Boolean)) };
+    }
+    const ids = new Set([...servedCache.ids].filter(id => id !== broken));
+    const pick = CORE.resolveSlotIds(ids)[slot];
+    return pick && pick !== broken ? pick : null;
+  } catch (e) { return null; }
+}
+
 // upstream SSE -> our SSE: only content, reasoning (counted by the page, never shown), finish reason and usage
 function cleanStream(upstream, onDone, first) {
   const enc = new TextEncoder(), dec = new TextDecoder();
@@ -156,22 +182,40 @@ async function handleChat(request, env, deps) {
   const promptTokens = messages.reduce((a, m) => a + CORE.estTokens(m.content) + 4, 0);
   const plan = await deps.reserve(user, turn.tier, turn, promptTokens);
   if (plan.error) return fail(plan.status || 429, plan.error, plan.compute ? { compute: plan.compute } : null);
-  const { model, slot } = modelFor(plan.tier, env);
-  const upstreamBody = Object.assign({ model, messages, stream: true, temperature: turn.temperature, max_tokens: LIMITS.maxReply },
-    CORE.reasoningParams(model, slot, "deep"));
+  const { slot } = modelFor(plan.tier, env);
+  let model = replacedModels.get(modelFor(plan.tier, env).model) || modelFor(plan.tier, env).model;
+  const bodyFor = m => Object.assign({ model: m, messages, stream: true, temperature: turn.temperature, max_tokens: LIMITS.maxReply },
+    CORE.reasoningParams(m, slot, "deep"));
+  const call = m => deps.fetch(String(env.AI_BASE_URL).replace(/\/+$/, "") + "/chat/completions", {
+    method: "POST", signal: request.signal,
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + env.AI_API_KEY },
+    body: JSON.stringify(bodyFor(m)) });
 
-  let res;
+  let res, why = "";
   try {
-    res = await deps.fetch(String(env.AI_BASE_URL).replace(/\/+$/, "") + "/chat/completions", {
-      method: "POST", signal: request.signal,
-      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + env.AI_API_KEY },
-      body: JSON.stringify(upstreamBody) });
+    res = await call(model);
+    if (!res.ok || !res.body) {
+      why = await providerReason(res);
+      // the configured model is gone (retired, or not on this key): pick one the key serves, the way the desktop app
+      // does, retry once, and keep using it in this instance. the log says which setting to change.
+      if (res.status === 404 && /model/i.test(why)) {
+        const pick = await replacementModel(env, deps.fetch, slot, model);
+        if (pick) {
+          console.error("NULL ai: model " + model + " isn't served by this key (" + settingFor(plan.tier, env) + "); using " + pick + ". set " + settingFor(plan.tier, env) + " to it.");
+          replacedModels.set(modelFor(plan.tier, env).model, pick);
+          model = pick;
+          res = await call(model);
+          why = res.ok && res.body ? "" : await providerReason(res);
+        }
+      }
+    }
   } catch (e) {
     if (request.signal && request.signal.aborted) return fail(499, "stopped");
     return fail(502, "null's brain is unreachable right now. try again in a moment.");
   }
   if (!res.ok || !res.body) {
-    try { await res.text(); } catch (e) {}   // read and drop: the provider's error text never reaches the page
+    // the provider's error text never reaches the page; its reason goes to the server log only
+    console.error("NULL ai error: " + res.status + " on tier " + plan.tier + " (" + Object.keys(bodyFor(model)).filter(k => k !== "messages").join(",") + "): " + (why || "no detail"));
     if (res.status === 429) return fail(503, "null is busy right now. try again in a minute.", { retryAfter: 30 });
     return fail(502, "null's brain had a problem with that one. try again.");
   }
@@ -203,4 +247,4 @@ async function handleCompute(request, env, deps) {
     status: 200, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
-module.exports = { handleChat, handleCompute, readTurn, buildPrompt, modelFor, cleanStream, LIMITS };
+module.exports = { handleChat, handleCompute, readTurn, buildPrompt, modelFor, cleanStream, LIMITS, _resetModels: () => { servedCache = { at: 0, ids: null }; replacedModels.clear(); } };
