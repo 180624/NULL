@@ -4968,7 +4968,18 @@ function hideGate() { $("gate").hidden = true; }
 // another account's cached copies never show up: a different email clears this browser's caches first
 async function clearLocalCopies() {
   try { indexedDB.deleteDatabase("null_projects"); } catch (e) {}
-  for (const k of [LS_SESSIONS, LS_MEMORY, "null_quota"]) { try { localStorage.removeItem(k); } catch (e) {} }
+  for (const k of [LS_SESSIONS, LS_MEMORY, "null_quota", LS_OPEN_CHAT]) { try { localStorage.removeItem(k); } catch (e) {} }
+}
+// a refresh comes back to the chat that was open (the desktop app starts fresh; a browser tab shouldn't look emptied)
+const LS_OPEN_CHAT = "null_open_chat";
+function rememberOpenChat() { try { if (currentId) localStorage.setItem(LS_OPEN_CHAT, currentId); else localStorage.removeItem(LS_OPEN_CHAT); } catch (e) {} }
+window.addEventListener("pagehide", rememberOpenChat);
+document.addEventListener("visibilitychange", () => { if (document.hidden) rememberOpenChat(); });
+function reopenLastChat() {
+  let id = null;
+  try { id = localStorage.getItem(LS_OPEN_CHAT); } catch (e) {}
+  const s = id && sessions.find(x => x.id === id);
+  if (s && sessionInView(s) && currentId !== s.id) loadSession(s.id);
 }
 document.querySelectorAll("[data-gate]").forEach(b => b.onclick = () => setGateMode(b.dataset.gate));
 $("gateForm").addEventListener("submit", async e => {
@@ -5026,6 +5037,7 @@ async function webBoot() {
   if (prof.ok) { memories = prof.memories || []; renderMemories(); }
   projectsBooted = false; await bootProjects();
   renderHistory(); renderThread(); updateStorageHint(); updateMeter(); refreshCompute();
+  reopenLastChat();
   updateSampleBtn();
 }
 // newcomers: a finished sample project in one click, offered whenever the account has no projects

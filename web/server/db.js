@@ -128,6 +128,17 @@ function supabaseDb(env, fetchFn) {
   };
 }
 
+// what kind of Supabase key a setting holds, by its shape: helps spot a publishable key pasted where the secret one goes
+function keyKind(key) {
+  key = String(key || "");
+  if (key.startsWith("sb_secret_")) return "secret";
+  if (key.startsWith("sb_publishable_")) return "publishable (wrong key: use the secret one)";
+  if (/^eyJ/.test(key)) {
+    try { const role = JSON.parse(atob(key.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).role; return "legacy jwt, role " + role + (role === "service_role" ? "" : " (wrong key: use service_role)"); } catch (e) { return "legacy jwt (unreadable)"; }
+  }
+  return key ? "unrecognised format" : "missing";
+}
+
 /* ---------- the compute bar's store on supabase: service key, server only ---------- */
 function supabaseComputeStore(env, fetchFn) {
   const base = String(env.SUPABASE_URL).replace(/\/+$/, "") + "/rest/v1/rpc/";
@@ -136,7 +147,11 @@ function supabaseComputeStore(env, fetchFn) {
     // legacy service_role keys are JWTs and go in both headers; new sb_secret_ keys go in apikey only (the gateway handles the rest)
     const headers = Object.assign({ apikey: key, "Content-Type": "application/json" }, /^eyJ/.test(key) ? { Authorization: "Bearer " + key } : {});
     const r = await fetchFn(base + fn, { method: "POST", headers, body: JSON.stringify(body) });
-    if (!r.ok) throw new Error("compute store " + r.status);
+    if (!r.ok) {   // for the server log: the database's reason and which kind of key is set (never the key)
+      let why = "";
+      try { const j = await r.json(); why = String((j && (j.message || j.hint)) || "").slice(0, 160); } catch (e) {}
+      throw new Error("compute store " + r.status + (why ? " (" + why + ")" : "") + " [key: " + keyKind(key) + "]");
+    }
     return r.json();
   };
   const iso = t => new Date(t).toISOString();
@@ -148,4 +163,4 @@ function supabaseComputeStore(env, fetchFn) {
   };
 }
 
-module.exports = { memoryDb, supabaseDb, supabaseComputeStore, checkProject, checkChat, cleanMemories, PROJECT_ID, CHAT_ID };
+module.exports = { memoryDb, supabaseDb, supabaseComputeStore, checkProject, checkChat, cleanMemories, PROJECT_ID, CHAT_ID, keyKind };

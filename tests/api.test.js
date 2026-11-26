@@ -177,3 +177,22 @@ describe("the supabase adapters send the right requests", () => {
     assert.deepEqual(r, { confirm: true }, "no session yet = check your email");
   });
 });
+
+describe("compute store diagnostics (server log only)", () => {
+  const { supabaseComputeStore, keyKind } = require("../web/server/db.js");
+  const jwt = role => "eyJhbGciOiJIUzI1NiJ9." + Buffer.from(JSON.stringify({ role })).toString("base64url") + ".sig";
+  test("names the kind of key, never the key", () => {
+    assert.equal(keyKind("sb_secret_abc123"), "secret");
+    assert.match(keyKind("sb_publishable_abc123"), /publishable \(wrong key/);
+    assert.equal(keyKind(jwt("service_role")), "legacy jwt, role service_role");
+    assert.match(keyKind(jwt("anon")), /role anon \(wrong key/);
+    assert.equal(keyKind(""), "missing");
+  });
+  test("a refused call carries the database's reason and the key kind, without the key", async () => {
+    const env = { SUPABASE_URL: "https://proj.example", SUPABASE_SERVICE_ROLE_KEY: "sb_publishable_TOPSECRETVALUE" };
+    const f = async () => new Response(JSON.stringify({ code: "42501", message: "permission denied for function compute_add" }), { status: 403 });
+    const err = await supabaseComputeStore(env, f).add({ userId: "u1", tier: "core", weight: 5 }, Date.now(), 100).catch(e => e);
+    assert.match(err.message, /compute store 403 \(permission denied for function compute_add\) \[key: publishable/);
+    assert.doesNotMatch(err.message, /TOPSECRETVALUE/);
+  });
+});
